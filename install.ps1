@@ -135,10 +135,12 @@ function Install-DebridRelay {
         }
 
         Write-Step "Installing DebridRelay $tagName..."
-        $installedExe = Join-Path $env:LOCALAPPDATA "DebridRelay\debridrelay.exe"
+        $installDir = Join-Path $env:LOCALAPPDATA "DebridRelay"
+        $installedExe = Join-Path $installDir "debridrelay.exe"
         $isUpgrade = Test-Path -LiteralPath $installedExe
-        $nsisArgs = if ($isUpgrade) { @("/S", "/UPDATE") } else { @("/S") }
-        $proc = Start-Process -FilePath $setupPath -ArgumentList $nsisArgs -PassThru -Wait
+        # Pass raw string so NSIS receives exact `/D=<path>` as the final unquoted argument even with spaces
+        $nsisRawArgs = if ($isUpgrade) { "/S /UPDATE /D=$installDir" } else { "/S /D=$installDir" }
+        $proc = Start-Process -FilePath $setupPath -ArgumentList $nsisRawArgs -PassThru -Wait
         if ($proc.ExitCode -ne 0) {
             throw "Installer exited with code $($proc.ExitCode)."
         }

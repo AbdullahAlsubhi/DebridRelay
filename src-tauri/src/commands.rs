@@ -1457,9 +1457,10 @@ pub async fn download_and_install_update(
     } else {
         std::env::temp_dir().join("DebridRelay-update")
     };
-    let dest = update_dir.join(format!("DebridRelay_{clean_ver}_update.{ext}"));
+    let _ = std::fs::create_dir_all(&update_dir);
+    let mut dest = update_dir.join(format!("DebridRelay_{clean_ver}_update.{ext}"));
 
-    // Clean up stale installers from older versions so updates don't waste phone storage
+    // Clean up stale installers from older versions so updates don't waste storage
     if let Ok(entries) = std::fs::read_dir(&update_dir) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -1467,6 +1468,14 @@ pub async fn download_and_install_update(
                 let _ = std::fs::remove_file(p);
             }
         }
+    }
+
+    // On desktop, avoid failing with sharing violation if a previous aborted installer still holds `dest`
+    if !cfg!(target_os = "android") && dest.exists() && std::fs::remove_file(&dest).is_err() {
+        dest = update_dir.join(format!(
+            "DebridRelay_{clean_ver}_{}_update.{ext}",
+            std::process::id()
+        ));
     }
 
     // If the exact version installer was already downloaded (e.g. user just enabled Android
@@ -1508,9 +1517,27 @@ pub async fn download_and_install_update(
             .map_err(err_str)?
     };
 
-    if size < 1024 {
+    let min_bytes = if cfg!(target_os = "windows") && (ext == "exe" || ext == "msi") {
+        1024 * 1024
+    } else {
+        1024
+    };
+    if size < min_bytes {
         let _ = std::fs::remove_file(&dest);
         return Err("Downloaded update file is unexpectedly small; aborting install.".into());
+    }
+
+    #[cfg(target_os = "windows")]
+    if ext == "exe" {
+        let mut magic = [0u8; 2];
+        let valid_pe = std::fs::File::open(&dest)
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
+            .map(|_| magic == *b"MZ")
+            .unwrap_or(false);
+        if !valid_pe {
+            let _ = std::fs::remove_file(&dest);
+            return Err("Downloaded update installer is not a valid Windows executable.".into());
+        }
     }
 
     let _ = app.emit(
@@ -1533,226 +1560,102 @@ pub async fn download_and_install_update(
 
     #[cfg(target_os = "windows")]
     {
+        use std::io::Write as _;
         use std::os::windows::process::CommandExt;
-        // NOTE: CREATE_NO_WINDOW and DETACHED_PROCESS are mutually exclusive in CreateProcessW;
-        // use CREATE_NO_WINDOW alone so powershell.exe always launches reliably without a console flash.
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        use std::process::Stdio;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
-        let current_pid = std::process::id();
-        let current_exe = std::env::current_exe()
+        let current_exe_raw = std::env::current_exe()
             .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_else(|_| {
-                std::env::var("LOCALAPPDATA")
-                    .map(|d| format!("{d}\\DebridRelay\\debridrelay.exe"))
-                    .unwrap_or_default()
-            });
+            .unwrap_or_default();
+        let current_exe_clean = current_exe_raw
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&current_exe_raw)
+            .to_string();
 
-        // Escape single quotes for PowerShell single-quoted literals
-        let ps_dest = dest_str.replace('\'', "''");
-        let ps_exe = current_exe.replace('\'', "''");
-        let ps_ver = clean_ver.trim_start_matches(['v', 'V']).replace('\'', "''");
-        let ps_ext = ext.replace('\'', "''");
-        let helper_path = update_dir.join("apply_update.ps1");
+        let fallback_dir = std::env::var("LOCALAPPDATA")
+            .map(|d| std::path::PathBuf::from(d).join("DebridRelay"))
+            .unwrap_or_else(|_| std::env::temp_dir().join("DebridRelay"));
 
-        let helper_script = format!(
-            r#"$ErrorActionPreference = 'Continue'
-$logPath = Join-Path $env:TEMP 'debridrelay_update.log'
-function Write-UpdLog([string]$msg) {{
-    try {{
-        Add-Content -LiteralPath $logPath -Value ("[" + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + "] " + $msg) -ErrorAction SilentlyContinue
-    }} catch {{}}
-}}
+        let candidate_dir = std::path::Path::new(&current_exe_clean)
+            .parent()
+            .map(|p| p.to_path_buf())
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| fallback_dir.clone());
 
-$targetPid = {current_pid}
-$installer = '{ps_dest}'
-$currentExe = '{ps_exe}'
-$expectedVer = '{ps_ver}'
-$ext = '{ps_ext}'
+        let probe_file = candidate_dir.join(format!(".debridrelay_upd_probe_{}", std::process::id()));
+        let dir_writable = std::fs::write(&probe_file, b"ok").is_ok();
+        let _ = std::fs::remove_file(&probe_file);
 
-Write-UpdLog "=== Starting DebridRelay update to $expectedVer (pid=$targetPid, exe=$currentExe, installer=$installer) ==="
+        let install_dir = if dir_writable {
+            candidate_dir
+        } else {
+            fallback_dir
+        };
+        let install_dir_raw = install_dir.to_string_lossy().to_string();
+        let mut install_dir_str = install_dir_raw
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&install_dir_raw)
+            .to_string();
+        while install_dir_str.len() > 3 && install_dir_str.ends_with('\\') {
+            install_dir_str.pop();
+        }
 
-# 1. Wait for current process + any other DebridRelay instances to exit cleanly
-for ($i = 0; $i -lt 45; $i++) {{
-    $procs = Get-Process -Name 'debridrelay' -ErrorAction SilentlyContinue
-    if (-not $procs) {{ break }}
-    Start-Sleep -Milliseconds 150
-}}
-$stillRunning = Get-Process -Name 'debridrelay' -ErrorAction SilentlyContinue
-if ($stillRunning) {{
-    Write-UpdLog "Force-stopping remaining debridrelay processes..."
-    $stillRunning | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 600
-}}
+        let log_path = std::env::temp_dir().join("debridrelay_update.log");
+        if let Ok(mut lf) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+        {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let _ = writeln!(
+                lf,
+                "[{ts}] Launching native Windows update to {clean_ver}: installer={dest_str} installDir={install_dir_str} (writable={dir_writable}, ext={ext})"
+            );
+        }
 
-# 2. Decide writable install directory so NSIS installs to the exact folder we relaunch from
-$currentDir = if ($currentExe) {{ Split-Path -Parent $currentExe }} else {{ Join-Path $env:LOCALAPPDATA 'DebridRelay' }}
-$dirWritable = $false
-try {{
-    if (Test-Path -LiteralPath $currentDir) {{
-        $probe = Join-Path $currentDir ".debridrelay_upd_probe_$PID"
-        [System.IO.File]::WriteAllText($probe, 'ok')
-        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
-        $dirWritable = $true
-    }}
-}} catch {{
-    $dirWritable = $false
-}}
-
-$installDir = if ($dirWritable) {{ $currentDir }} else {{ Join-Path $env:LOCALAPPDATA 'DebridRelay' }}
-$targetExe = Join-Path $installDir 'debridrelay.exe'
-Write-UpdLog "Target installDir=$installDir (currentDirWritable=$dirWritable)"
-
-# 3. Wait until targetExe is no longer locked by OS/WebView2/Defender AND installer is readable
-function Wait-FileUnlocked([string]$path, [bool]$forWrite) {{
-    if (-not (Test-Path -LiteralPath $path)) {{ return $true }}
-    for ($w = 0; $w -lt 50; $w++) {{
-        try {{
-            $access = if ($forWrite) {{ [System.IO.FileAccess]::ReadWrite }} else {{ [System.IO.FileAccess]::Read }}
-            $share = if ($forWrite) {{ [System.IO.FileShare]::None }} else {{ [System.IO.FileShare]::Read }}
-            $fs = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, $access, $share)
-            $fs.Close()
-            $fs.Dispose()
-            return $true
-        }} catch {{
-            Start-Sleep -Milliseconds 200
-        }}
-    }}
-    return $false
-}}
-
-$exeUnlocked = Wait-FileUnlocked $targetExe $true
-$instReady = Wait-FileUnlocked $installer $false
-Write-UpdLog "Lock check: targetExeUnlocked=$exeUnlocked installerReady=$instReady"
-
-function Get-ExeVersion([string]$path) {{
-    try {{
-        if (Test-Path -LiteralPath $path) {{
-            return ((Get-Item -LiteralPath $path).VersionInfo.ProductVersion).Trim()
-        }}
-    }} catch {{}}
-    return ''
-}}
-
-$beforeVer = Get-ExeVersion $targetExe
-$beforeMtime = if (Test-Path -LiteralPath $targetExe) {{ (Get-Item -LiteralPath $targetExe).LastWriteTimeUtc.Ticks }} else {{ 0 }}
-
-# 4. Run installer with explicit /D= (NSIS requires /D= to be the VERY LAST unquoted argument!)
-function Invoke-SilentInstall() {{
-    try {{
-        if ($ext -eq 'msi') {{
-            $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList "/i `"$installer`" /passive" -PassThru -Wait -ErrorAction Stop
-            return $p.ExitCode
-        }} else {{
-            # Pass single raw string so NSIS sees exact `/S /UPDATE /D=<path>` even when username contains spaces
-            $rawArgs = "/S /UPDATE /D=$installDir"
-            Write-UpdLog "Running: $installer $rawArgs"
-            $p = Start-Process -FilePath $installer -ArgumentList $rawArgs -PassThru -Wait -ErrorAction Stop
-            return $p.ExitCode
-        }}
-    }} catch {{
-        Write-UpdLog "Start-Process failed: $($_.Exception.Message)"
-        return -1
-    }}
-}}
-
-$updated = $false
-for ($attempt = 1; $attempt -le 2; $attempt++) {{
-    $code = Invoke-SilentInstall
-    Start-Sleep -Milliseconds 400
-    $afterVer = Get-ExeVersion $targetExe
-    $afterMtime = if (Test-Path -LiteralPath $targetExe) {{ (Get-Item -LiteralPath $targetExe).LastWriteTimeUtc.Ticks }} else {{ 0 }}
-    Write-UpdLog "Attempt $attempt exitCode=$code beforeVer=$beforeVer afterVer=$afterVer expected=$expectedVer mtimeChanged=$($afterMtime -ne $beforeMtime)"
-
-    if ($code -eq 0 -and (Test-Path -LiteralPath $targetExe)) {{
-        $verMatched = $false
-        if ($expectedVer -and $expectedVer -ne 'latest' -and $afterVer) {{
-            $verMatched = ($afterVer -eq $expectedVer) -or ($afterVer.StartsWith("$expectedVer.")) -or ($afterVer.StartsWith("$expectedVer-"))
-        }} else {{
-            $verMatched = ($afterMtime -ne $beforeMtime) -or (-not $beforeVer)
-        }}
-        if ($verMatched) {{
-            $updated = $true
-            break
-        }}
-    }}
-    Write-UpdLog "Attempt $attempt did not verify updated binary; waiting before retry..."
-    Get-Process -Name 'debridrelay' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 1200
-    $null = Wait-FileUnlocked $targetExe $true
-}}
-
-if (-not $updated) {{
-    # Fallback: launch interactive installer UI so the update still succeeds instead of silently relaunching the old app!
-    Write-UpdLog "Silent update could not verify new version; launching interactive installer UI."
-    try {{
-        if ($ext -eq 'msi') {{
-            Start-Process -FilePath 'msiexec.exe' -ArgumentList "/i `"$installer`""
-        }} else {{
-            Start-Process -FilePath $installer -ArgumentList '/UPDATE'
-        }}
-    }} catch {{
-        Write-UpdLog "Interactive fallback failed: $($_.Exception.Message)"
-        if (Test-Path -LiteralPath $targetExe) {{ Start-Process -FilePath $targetExe }}
-    }}
-    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-    exit 1
-}}
-
-# 5. Refresh Start Menu shortcut & Windows icon cache, then relaunch the updated binary
-$relaunch = $targetExe
-try {{
-    $programsDir = [Environment]::GetFolderPath('Programs')
-    if ([string]::IsNullOrWhiteSpace($programsDir)) {{
-        $programsDir = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
-    }}
-    $lnkPath = Join-Path $programsDir 'DebridRelay.lnk'
-    if (Test-Path -LiteralPath $relaunch) {{
-        $wsh = New-Object -ComObject WScript.Shell
-        $sc = $wsh.CreateShortcut($lnkPath)
-        $sc.TargetPath = $relaunch
-        $sc.WorkingDirectory = Split-Path -Parent $relaunch
-        $sc.IconLocation = "$relaunch,0"
-        $sc.Description = 'DebridRelay - Debrid Search & Download Manager'
-        $sc.Save()
-    }}
-}} catch {{}}
-try {{
-    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class DbxUpdIcon {{ [DllImport("shell32.dll")] public static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2); }}'
-    [DbxUpdIcon]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
-}} catch {{}}
-
-Write-UpdLog "Update verified! Relaunching $relaunch"
-if (Test-Path -LiteralPath $relaunch) {{
-    Start-Process -FilePath $relaunch
-}}
-Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-"#
-        );
-
-        std::fs::write(&helper_path, helper_script.as_bytes()).map_err(err_str)?;
-
-        std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                &helper_path.to_string_lossy(),
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(err_str)?;
+        // Launch the installer directly via native UTF-16 CreateProcessW (zero PowerShell dependency:
+        // immune to ExecutionPolicy GPO blocks, UTF-8 BOM/Arabic path corruption, and AMSI blocks).
+        if ext == "msi" {
+            std::process::Command::new("msiexec.exe")
+                .args(["/i", &dest_str, "/passive"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP)
+                .spawn()
+                .map_err(err_str)?;
+        } else {
+            // Tauri NSIS installer flags:
+            //   /P      = Passive mode (native progress bar, auto-closes on finish, auto-closes app via Restart Manager)
+            //   /UPDATE = Preserves shortcuts, autostart, and user data without uninstall prompts
+            //   /R      = Relaunches updated debridrelay.exe via nsis_tauri_utils::RunAsUser on success
+            //   /D=...  = Exact target directory (NSIS requires /D= to be the VERY LAST unquoted argument)
+            let raw_args = format!("/P /UPDATE /R /D={install_dir_str}");
+            let mut cmd = std::process::Command::new(&dest);
+            cmd.raw_arg(&raw_args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP);
+            cmd.spawn().map_err(err_str)?;
+        }
 
         if let Some(guard) = app.try_state::<crate::ExitGuard>() {
             guard.0.store(true, std::sync::atomic::Ordering::SeqCst);
         }
         let exit_app = app.clone();
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             exit_app.exit(0);
+        });
+        // Hard failsafe so WebView2 / tray hooks can never keep the old binary locked
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            std::process::exit(0);
         });
         return Ok("Updating DebridRelay in place — it will reopen automatically in a few seconds.".into());
     }

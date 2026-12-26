@@ -500,24 +500,22 @@ export default function App() {
           applyThemeToDocument(theme, false);
           document.title = translate(lang, "app.title");
           setSettings({ ...s, language: lang, theme });
-          if (s.update_feed_url && s.update_feed_url.trim().length > 0) {
-            api
-              .checkForUpdates(s.update_feed_url)
-              .then((res) => {
-                if (res.update_available) {
-                  setStartupUpdate(res);
-                  const curLang = getActiveLanguage();
-                  notify(
-                    "info",
-                    translate(curLang, "toast.updateAvailable", {
-                      version: res.latest_version ?? "",
-                    }),
-                    translate(curLang, "toast.updateHint")
-                  );
-                }
-              })
-              .catch(() => {});
-          }
+          api
+            .checkForUpdates(s.update_feed_url?.trim() || null)
+            .then((res) => {
+              if (res.update_available) {
+                setStartupUpdate(res);
+                const curLang = getActiveLanguage();
+                notify(
+                  "info",
+                  translate(curLang, "toast.updateAvailable", {
+                    version: res.latest_version ?? "",
+                  }),
+                  translate(curLang, "toast.updateHint")
+                );
+              }
+            })
+            .catch(() => {});
         })
         .catch(() => {})
         .finally(scheduleDismissSplash),

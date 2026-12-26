@@ -453,6 +453,19 @@ pub fn run() {
             let initial_intakes = extract_intake_from_args(&cold_args);
             app.manage(PendingIntake(Mutex::new(initial_intakes)));
             android_bridge::init();
+            #[cfg(target_os = "windows")]
+            std::thread::spawn(|| {
+                std::thread::sleep(std::time::Duration::from_secs(6));
+                let upd_dir = std::env::temp_dir().join("DebridRelay-update");
+                if let Ok(entries) = std::fs::read_dir(&upd_dir) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if p.is_file() {
+                            let _ = std::fs::remove_file(p);
+                        }
+                    }
+                }
+            });
 
 fn copy_dir_recursive_missing(src: &Path, dst: &Path) {
     let Ok(entries) = std::fs::read_dir(src) else {
