@@ -4,6 +4,7 @@ import {
   Bookmark,
   CheckCircle2,
   Clock,
+  Cloud,
   Download,
   FolderOpen,
   KeyRound,
@@ -14,7 +15,6 @@ import {
   Subtitles,
   Trash2,
   X,
-  Zap,
 } from "lucide-react";
 import type {
   AccountView,
@@ -618,7 +618,7 @@ export const HomeView = memo(function HomeView({
           <section className="rounded-2xl border border-white/[0.08] bg-[#111622] p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Zap className="h-4 w-4 text-emerald-400 fill-emerald-400" />
+                <Cloud className="h-4 w-4 text-cyan-400" />
                 <h2 className="text-sm font-semibold text-white">{t("home.readyInCloud")}</h2>
               </div>
               <button
