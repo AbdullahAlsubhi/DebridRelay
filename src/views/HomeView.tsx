@@ -337,7 +337,11 @@ export const HomeView = memo(function HomeView({
         <section className="rounded-2xl border border-white/[0.08] bg-[#111622] p-4 md:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Download className="h-4 w-4 text-emerald-400" />
+              <Download
+                className={`h-4 w-4 transition-colors ${
+                  runningOrQueuedCount > 0 ? "text-emerald-400" : "text-cyan-400"
+                }`}
+              />
               <h2 className="text-sm font-semibold text-white">
                 {t("home.currentDownloads", { count: activeDownloads.length })}
               </h2>

@@ -1440,7 +1440,7 @@ export const DownloadsView = memo(function DownloadsView({
               <button
                 onClick={handlePickLocalVideoSubs}
                 title={t("downloads.subsLocalVideoTitle")}
-                className="db-press inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-1.5 text-xs font-medium text-amber-200 cursor-pointer"
+                className="db-press inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.09] px-3 py-1.5 text-xs font-medium text-slate-200 cursor-pointer"
               >
                 <Subtitles className="h-3.5 w-3.5" />
                 <span>{t("downloads.subsLocalVideo")}</span>

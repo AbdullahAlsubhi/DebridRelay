@@ -246,9 +246,9 @@ jobs:
           - **Browser Extension (Free):** `DebridRelay-Extension-Edge-Chrome-*.zip` (Brave / Edge / Chrome) & `DebridRelay-Extension-Firefox-*.zip` (Firefox)
           - **Verification:** `SHA256SUMS.txt`
 
-          ### Highlights in v0.14.3
-          - **Home & Downloads UI Polish:** Replaced the bright Zap icon on **Ready in Debrid Cloud** with a muted **Cloud** icon matching **Latest Downloads**, shortened the Downloads page title to **Downloads**, muted the **Sort** toolbar icon to match neighboring controls, and aligned **Web/TorBox** badges and action icons (`Verify`, `Folder`, `Remove`, `Delete`) cleanly in straight vertical columns in Compact view
-          - **Periodic Background Update Rechecks:** Re-checks for new releases automatically when returning to the app from system tray or Android background (throttled to every 4 hours) so long-running sessions catch updates too
+          ### Highlights in v0.14.4
+          - **Home & Downloads UI Polish:** Matched the **Subs for Local Video** header button style to **+ Add Direct URL**, made the **Current Downloads** icon on Home muted grey when idle (turning accent-colored while actively downloading), replaced the **Ready in Debrid Cloud** Zap icon with a muted **Cloud** icon, shortened the Downloads heading to **Downloads**, muted the **Sort** icon, and aligned **Web/TorBox** badges and trailing action icons (`Verify`, `Folder`, `Remove`, `Delete`) into straight vertical columns in Compact view
+          - **Periodic Background Update Rechecks:** Re-checks for new releases automatically when returning to the app from system tray or Android background (throttled to every 4 hours)
           - **Includes Everything from v0.14.2:** Native UTF-16 Windows NSIS in-app updater (zero PowerShell dependency), automatic startup update checks on fresh installs, and 1-click browser extension pairing
 
           ### Quick Install
