@@ -227,7 +227,7 @@ export const FR: Record<TranslationKey, string> = {
   "cloud.status.unknown": "Inconnu",
 
   // Downloads
-  "downloads.titleDesktop": "Téléchargements multi-connexions",
+  "downloads.titleDesktop": "Téléchargements",
   "downloads.titleMobile": "Téléchargements",
   "downloads.startAllCount": "Tout démarrer ({count})",
   "downloads.startAllTitle": "Reprendre / démarrer tous les téléchargements en pause ou échoués",

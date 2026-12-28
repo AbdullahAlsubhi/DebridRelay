@@ -227,7 +227,7 @@ export const TR: Record<TranslationKey, string> = {
   "cloud.status.unknown": "Bilinmiyor",
 
   // Downloads
-  "downloads.titleDesktop": "Çoklu Bağlantılı İndirmeler",
+  "downloads.titleDesktop": "İndirmeler",
   "downloads.titleMobile": "İndirmeler",
   "downloads.startAllCount": "Tümünü Başlat ({count})",
   "downloads.startAllTitle": "Duraklatılmış ve başarısız tüm indirmeleri sürdür / başlat",

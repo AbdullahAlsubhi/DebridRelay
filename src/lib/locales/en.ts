@@ -225,7 +225,7 @@ export const EN = {
   "cloud.status.unknown": "Unknown",
 
   // Downloads
-  "downloads.titleDesktop": "Multi-Connection Downloads",
+  "downloads.titleDesktop": "Downloads",
   "downloads.titleMobile": "Downloads",
   "downloads.startAllCount": "Start All ({count})",
   "downloads.startAllTitle": "Resume / start all paused & failed downloads",

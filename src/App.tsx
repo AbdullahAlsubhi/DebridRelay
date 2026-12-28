@@ -485,6 +485,33 @@ export default function App() {
     };
     const splashMaxTimer = window.setTimeout(dismissSplashNow, 3500);
 
+    const UPDATE_RECHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+    let lastUpdateCheckAt = 0;
+    let notifiedUpdateVersion: string | null = null;
+    const runUpdateCheck = (feedUrlOverride?: string | null) => {
+      lastUpdateCheckAt = Date.now();
+      const feed = (feedUrlOverride ?? settingsRef.current.update_feed_url)?.trim() || null;
+      api
+        .checkForUpdates(feed)
+        .then((res) => {
+          if (res.update_available) {
+            setStartupUpdate(res);
+            const ver = res.latest_version ?? "";
+            if (ver && ver !== notifiedUpdateVersion) {
+              notifiedUpdateVersion = ver;
+              setUpdateBannerDismissed(false);
+              const curLang = getActiveLanguage();
+              notify(
+                "info",
+                translate(curLang, "toast.updateAvailable", { version: ver }),
+                translate(curLang, "toast.updateHint")
+              );
+            }
+          }
+        })
+        .catch(() => {});
+    };
+
     Promise.all([
       refreshPlatformInfo(),
       api
@@ -500,22 +527,7 @@ export default function App() {
           applyThemeToDocument(theme, false);
           document.title = translate(lang, "app.title");
           setSettings({ ...s, language: lang, theme });
-          api
-            .checkForUpdates(s.update_feed_url?.trim() || null)
-            .then((res) => {
-              if (res.update_available) {
-                setStartupUpdate(res);
-                const curLang = getActiveLanguage();
-                notify(
-                  "info",
-                  translate(curLang, "toast.updateAvailable", {
-                    version: res.latest_version ?? "",
-                  }),
-                  translate(curLang, "toast.updateHint")
-                );
-              }
-            })
-            .catch(() => {});
+          runUpdateCheck(s.update_feed_url);
         })
         .catch(() => {})
         .finally(scheduleDismissSplash),
@@ -528,11 +540,23 @@ export default function App() {
       }),
     ]);
 
+    const maybeRecheckUpdates = () => {
+      if (Date.now() - lastUpdateCheckAt >= UPDATE_RECHECK_INTERVAL_MS) {
+        runUpdateCheck();
+      }
+    };
     const onAppResume = () => {
       refreshPlatformInfo();
       api.getDownloadsSnapshot().then(setDownloads).catch(() => {});
+      maybeRecheckUpdates();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        maybeRecheckUpdates();
+      }
     };
     window.addEventListener("debridrelay:resume", onAppResume);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     let unlistenUpdate: (() => void) | null = null;
     let unlistenCompleted: (() => void) | null = null;
@@ -606,6 +630,7 @@ export default function App() {
       window.clearTimeout(splashMaxTimer);
       if (minDelayTimer !== null) window.clearTimeout(minDelayTimer);
       window.removeEventListener("debridrelay:resume", onAppResume);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (unlistenUpdate) unlistenUpdate();
       if (unlistenCompleted) unlistenCompleted();
       if (unlistenWatch) unlistenWatch();

@@ -227,7 +227,7 @@ export const AR: Record<TranslationKey, string> = {
   "cloud.status.unknown": "غير معروف",
 
   // Downloads
-  "downloads.titleDesktop": "التنزيلات متعددة الاتصالات",
+  "downloads.titleDesktop": "التنزيلات",
   "downloads.titleMobile": "التنزيلات",
   "downloads.startAllCount": "بدء الكل ({count})",
   "downloads.startAllTitle": "استئناف / بدء جميع التنزيلات المتوقفة والفاشلة",

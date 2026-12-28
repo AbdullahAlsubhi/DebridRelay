@@ -227,7 +227,7 @@ export const RU: Record<TranslationKey, string> = {
   "cloud.status.unknown": "Неизвестно",
 
   // Downloads
-  "downloads.titleDesktop": "Многопоточные загрузки",
+  "downloads.titleDesktop": "Загрузки",
   "downloads.titleMobile": "Загрузки",
   "downloads.startAllCount": "Запустить все ({count})",
   "downloads.startAllTitle": "Возобновить / запустить все приостановленные и ошибочные загрузки",

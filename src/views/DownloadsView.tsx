@@ -1260,7 +1260,8 @@ export const DownloadsView = memo(function DownloadsView({
     task: DownloadTask,
     scopeIds: string[],
     allowQueueDrag: boolean,
-    forceShowFolderChip?: boolean
+    forceShowFolderChip?: boolean,
+    reserveChevronSlot = false
   ) => {
     const isQueueable = allowQueueDrag && task.status !== "completed" && queueOrderedTasks.length > 1;
     const qIdx = isQueueable ? queueOrderedTasks.findIndex((x) => x.id === task.id) : -1;
@@ -1269,6 +1270,7 @@ export const DownloadsView = memo(function DownloadsView({
         key={task.id}
         task={task}
         compact={isCompact}
+        reserveChevronSlot={reserveChevronSlot}
         selected={selectedId === task.id}
         checked={checkedIds.has(task.id)}
         onToggleCheck={(shift) => toggleCheckTask(task.id, shift, scopeIds)}
@@ -1339,10 +1341,11 @@ export const DownloadsView = memo(function DownloadsView({
   const renderListEntry = (
     entry: DownloadListEntry,
     scopeIds: string[],
-    allowQueueDrag: boolean
+    allowQueueDrag: boolean,
+    reserveChevronSlot = false
   ) => {
     if (entry.kind === "single") {
-      return renderSingleTask(entry.task, scopeIds, allowQueueDrag);
+      return renderSingleTask(entry.task, scopeIds, allowQueueDrag, undefined, reserveChevronSlot);
     }
     const childIds = entry.tasks.map((x) => x.id);
     const allChecked = childIds.length > 0 && childIds.every((id) => checkedIds.has(id));
@@ -1388,7 +1391,7 @@ export const DownloadsView = memo(function DownloadsView({
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
             <h2 className="text-sm md:text-base font-semibold text-white">
-              {isAndroid ? t("downloads.titleMobile") : t("downloads.titleDesktop")}
+              {t("downloads.titleMobile")}
             </h2>
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 tabular-nums">
               <Gauge className="h-3.5 w-3.5" />
@@ -1571,7 +1574,7 @@ export const DownloadsView = memo(function DownloadsView({
                   : "border-white/[0.08] bg-[#0b0e14] text-slate-300"
               }`}
             >
-              <ArrowUpDown className="h-3.5 w-3.5 text-[#E78A4E] shrink-0" />
+              <ArrowUpDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
               <select
                 value={sortBy}
                 onChange={(e) => handleSortChange(e.target.value as DlSort)}
@@ -1828,7 +1831,13 @@ export const DownloadsView = memo(function DownloadsView({
             </section>
             );
           })
-        ) : steamSections ? (
+        ) : steamSections ? (() => {
+          const anyPackInSections =
+            steamSections.downloading.some((e) => e.kind === "group") ||
+            steamSections.queued.some((e) => e.kind === "group") ||
+            steamSections.paused.some((e) => e.kind === "group") ||
+            steamSections.completed.some((e) => e.kind === "group");
+          return (
           <div className="space-y-4">
             {(steamSections.downloading.length > 0 || draggingId !== null) && (() => {
               const scopeIds = steamSections.downloading.flatMap((e) =>
@@ -1861,7 +1870,7 @@ export const DownloadsView = memo(function DownloadsView({
                 ) : (
                   <div className={listGroupCls}>
                     {steamSections.downloading.map((entry) =>
-                      renderListEntry(entry, scopeIds, true)
+                      renderListEntry(entry, scopeIds, true, anyPackInSections)
                     )}
                   </div>
                 )}
@@ -1893,7 +1902,9 @@ export const DownloadsView = memo(function DownloadsView({
                   </div>
                 ) : (
                   <div className={listGroupCls}>
-                    {steamSections.queued.map((entry) => renderListEntry(entry, scopeIds, true))}
+                    {steamSections.queued.map((entry) =>
+                      renderListEntry(entry, scopeIds, true, anyPackInSections)
+                    )}
                   </div>
                 )}
               </section>
@@ -1922,7 +1933,9 @@ export const DownloadsView = memo(function DownloadsView({
                   </div>
                 ) : (
                   <div className={listGroupCls}>
-                    {steamSections.paused.map((entry) => renderListEntry(entry, scopeIds, true))}
+                    {steamSections.paused.map((entry) =>
+                      renderListEntry(entry, scopeIds, true, anyPackInSections)
+                    )}
                   </div>
                 )}
               </section>
@@ -1956,16 +1969,18 @@ export const DownloadsView = memo(function DownloadsView({
                 </div>
                 <div className={listGroupCls}>
                   {steamSections.completed.map((entry) =>
-                    renderListEntry(entry, completedIds, false)
+                    renderListEntry(entry, completedIds, false, anyPackInSections)
                   )}
                 </div>
               </section>
               );
             })()}
           </div>
-        ) : (() => {
+          );
+        })() : (() => {
           const flatIds = filtered.map((x) => x.id);
           const allFlatChecked = flatIds.length > 0 && flatIds.every((id) => checkedIds.has(id));
+          const hasPackInFlat = groupedEntries.some((e) => e.kind === "group");
           return (
           <div className="space-y-2.5">
             {filtered.length > 1 && (
@@ -1985,7 +2000,7 @@ export const DownloadsView = memo(function DownloadsView({
               </div>
             )}
             <div className={listGroupCls}>
-              {groupedEntries.map((entry) => renderListEntry(entry, flatIds, false))}
+              {groupedEntries.map((entry) => renderListEntry(entry, flatIds, false, hasPackInFlat))}
             </div>
           </div>
           );
@@ -2078,6 +2093,7 @@ interface DownloadCardProps {
   isVideo: boolean;
   isArchive: boolean;
   showFolderChip?: boolean;
+  reserveChevronSlot?: boolean;
   draggableQueue?: boolean;
   isDragging?: boolean;
   dropPos?: "before" | "after" | null;
@@ -2112,6 +2128,7 @@ const DownloadCard = memo(function DownloadCard({
   isVideo,
   isArchive,
   showFolderChip = false,
+  reserveChevronSlot = false,
   draggableQueue = false,
   isDragging = false,
   dropPos = null,
@@ -2231,6 +2248,11 @@ const DownloadCard = memo(function DownloadCard({
               <Square className="h-3.5 w-3.5" />
             )}
           </button>
+        )}
+
+        {/* Reserve chevron slot so single rows align cleanly with expandable pack rows */}
+        {reserveChevronSlot && !draggableQueue && (
+          <span aria-hidden="true" className="inline-block w-3.5 h-3.5 shrink-0" />
         )}
 
         {/* Source pill (Web / TorBox / RD / AD / PM tag) */}
@@ -2369,7 +2391,7 @@ const DownloadCard = memo(function DownloadCard({
         {/* Compact Action Icons */}
         <div
           data-no-drag="true"
-          className="flex items-center justify-end gap-0.5 shrink-0 md:min-w-[116px]"
+          className="flex items-center justify-end gap-0.5 shrink-0 md:min-w-[132px]"
           onClick={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
         >
@@ -2421,6 +2443,34 @@ const DownloadCard = memo(function DownloadCard({
               )}
             </button>
           )}
+          {task.status === "completed" && isVideo && (
+            <button
+              type="button"
+              onClick={onOpenSubs}
+              title={t("downloads.subsAndSyncTitle")}
+              className="hidden md:inline-flex rounded p-1 text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+            >
+              <Subtitles className="h-3 w-3" />
+            </button>
+          )}
+          {task.status === "completed" && isArchive && (
+            <button
+              type="button"
+              onClick={onExtract}
+              title={t("downloads.extractTitle")}
+              className="hidden md:inline-flex rounded p-1 text-indigo-300 hover:bg-indigo-500/15 cursor-pointer"
+            >
+              <FileArchive className="h-3 w-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenDetails}
+            title={t("downloads.detailsTitle")}
+            className="rounded p-1 text-slate-400 hover:text-indigo-200 hover:bg-white/[0.08] cursor-pointer"
+          >
+            <Info className="h-3 w-3" />
+          </button>
           {task.status === "completed" && (
             <button
               type="button"
@@ -2442,34 +2492,6 @@ const DownloadCard = memo(function DownloadCard({
               ) : (
                 <ShieldCheck className="h-3 w-3" />
               )}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenDetails}
-            title={t("downloads.detailsTitle")}
-            className="rounded p-1 text-slate-400 hover:text-indigo-200 hover:bg-white/[0.08] cursor-pointer"
-          >
-            <Info className="h-3 w-3" />
-          </button>
-          {task.status === "completed" && isVideo && (
-            <button
-              type="button"
-              onClick={onOpenSubs}
-              title={t("downloads.subsAndSyncTitle")}
-              className="hidden md:inline-flex rounded p-1 text-amber-300 hover:bg-amber-500/15 cursor-pointer"
-            >
-              <Subtitles className="h-3 w-3" />
-            </button>
-          )}
-          {task.status === "completed" && isArchive && (
-            <button
-              type="button"
-              onClick={onExtract}
-              title={t("downloads.extractTitle")}
-              className="hidden md:inline-flex rounded p-1 text-indigo-300 hover:bg-indigo-500/15 cursor-pointer"
-            >
-              <FileArchive className="h-3 w-3" />
             </button>
           )}
           <button
@@ -3104,7 +3126,7 @@ const DownloadPackCard = memo(function DownloadPackCard({
             }}
             aria-expanded={expanded}
             title={expanded ? t("downloads.pack.collapseTitle") : t("downloads.pack.expandTitle")}
-            className="shrink-0 text-[#E78A4E] hover:text-white cursor-pointer"
+            className="inline-flex items-center justify-center w-3.5 h-3.5 shrink-0 text-[#E78A4E] hover:text-white cursor-pointer"
           >
             <ChevronRight
               className={`h-3.5 w-3.5 transition-transform duration-150 ${
@@ -3197,7 +3219,7 @@ const DownloadPackCard = memo(function DownloadPackCard({
 
           {/* Pack action icons */}
           <div
-            className="flex items-center justify-end gap-0.5 shrink-0 md:min-w-[116px]"
+            className="flex items-center justify-end gap-0.5 shrink-0 md:min-w-[132px]"
             onClick={(e) => e.stopPropagation()}
           >
             {hasRunning && (

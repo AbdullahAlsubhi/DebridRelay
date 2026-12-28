@@ -246,11 +246,10 @@ jobs:
           - **Browser Extension (Free):** `DebridRelay-Extension-Edge-Chrome-*.zip` (Brave / Edge / Chrome) & `DebridRelay-Extension-Firefox-*.zip` (Firefox)
           - **Verification:** `SHA256SUMS.txt`
 
-          ### Highlights in v0.14.2
-          - **Native Windows In-App Updater (Zero PowerShell):** Replaced the hidden PowerShell helper script with direct native UTF-16 `CreateProcessW` handoff to the Tauri NSIS installer (`/P /UPDATE /R /D=<installDir>`), eliminating Arabic/non-ASCII username mojibake, ExecutionPolicy blocks, and silent old-version restarts while showing a clean 2-second install progress bar and auto-relaunching the updated app
-          - **Automatic Startup Update Checks on Fresh Installs:** Fixed startup update checks skipping when `update_feed_url` is left at its default empty value, so fresh PowerShell installs automatically display new release banners
-          - **Hardened Installer & Temp Cleanup:** Added PE header + minimum-size validation on downloaded Windows updates, explicit `/D=` install directory pinning in `install.ps1`, a 1.2s clean-exit failsafe, and automatic cleanup of `%TEMP%\DebridRelay-update` on next launch
-          - **Includes Everything from v0.14.1:** 1-click **Connect → Allow** browser extension pairing and bundled `DebridRelay-Extension-Edge-Chrome-v1.2.0.zip` & `DebridRelay-Extension-Firefox-v1.2.0.zip` packages
+          ### Highlights in v0.14.3
+          - **Home & Downloads UI Polish:** Replaced the bright Zap icon on **Ready in Debrid Cloud** with a muted **Cloud** icon matching **Latest Downloads**, shortened the Downloads page title to **Downloads**, muted the **Sort** toolbar icon to match neighboring controls, and aligned **Web/TorBox** badges and action icons (`Verify`, `Folder`, `Remove`, `Delete`) cleanly in straight vertical columns in Compact view
+          - **Periodic Background Update Rechecks:** Re-checks for new releases automatically when returning to the app from system tray or Android background (throttled to every 4 hours) so long-running sessions catch updates too
+          - **Includes Everything from v0.14.2:** Native UTF-16 Windows NSIS in-app updater (zero PowerShell dependency), automatic startup update checks on fresh installs, and 1-click browser extension pairing
 
           ### Quick Install
           **Windows (PowerShell):**
