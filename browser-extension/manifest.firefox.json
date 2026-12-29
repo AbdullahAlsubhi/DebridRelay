@@ -3,7 +3,7 @@
   "name": "DebridRelay Download Manager",
   "short_name": "DebridRelay",
   "version": "2.0.0",
-  "description": "Zero-click download manager & Debrid Cloud companion: 32x multi-connection speed, live popup queue, HLS/DASH capture, magnet links, and Alt+Click bypass.",
+  "description": "Zero-click download manager & Debrid companion: 32x speed, video & audio capture, magnet handoff, and Alt+Click bypass.",
   "homepage_url": "https://github.com/AbdullahAlsubhi/DebridRelay",
   "browser_specific_settings": {
     "gecko": {
