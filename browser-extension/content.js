@@ -120,9 +120,22 @@
     return best;
   }
 
+  function isInitOrFragmentUrl(rawUrl) {
+    const lower = String(rawUrl || "").toLowerCase();
+    const pathOnly = lower.split("?")[0].split("#")[0];
+    if (/\/vid\/(?:avc1|av01|vp9|hevc|hvc1|mp4a)\/\d+\/\d+\//i.test(pathOnly)) return true;
+    if (/\.(ts|m4s|cmfv|cmfa)$/i.test(pathOnly)) return true;
+    if (/(?:^|[\/_\-.])(init|initseg|seg|segment|chunk|frag|fragment)[-_]?\d*\.(mp4|m4v|m4a|webm)$/i.test(pathOnly)) {
+      return true;
+    }
+    if (/[?&](bytestart|byteend|range)=/i.test(lower)) return true;
+    return false;
+  }
+
   function probeVideoInMainWorld(videoEl) {
     if (!videoEl) return;
-    if (videoEl.dataset.drMediaId && videoEl.dataset.drStreamUrl) return;
+    const existingUrl = (videoEl.dataset.drStreamUrl || "").trim();
+    if (videoEl.dataset.drMediaId && existingUrl && !isInitOrFragmentUrl(existingUrl)) return;
     try {
       videoEl.setAttribute("data-dr-probe", "1");
       document.dispatchEvent(new CustomEvent("__debridrelay_probe_video"));
@@ -188,7 +201,7 @@
     const drId = (videoEl.dataset.drMediaId || "").trim();
     const drUrl = (videoEl.dataset.drStreamUrl || "").trim();
     if (drId) ids.add(drId);
-    if (drUrl) {
+    if (drUrl && !isInitOrFragmentUrl(drUrl)) {
       urls.add(drUrl);
       for (const id of extractIdsFromText(drUrl)) ids.add(id);
       if (
@@ -198,6 +211,8 @@
       ) {
         directMasterUrl = drUrl;
       }
+    } else if (drUrl) {
+      for (const id of extractIdsFromText(drUrl)) ids.add(id);
     }
 
     const addUrl = (u) => {

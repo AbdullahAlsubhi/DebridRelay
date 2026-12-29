@@ -25,6 +25,7 @@
   const blobToStreamUrl = new Map(); // blobUrl -> streamUrl
   const bufToUrl = new WeakMap(); // ArrayBuffer -> fetch/XHR URL
   const sigToUrl = new Map(); // first-24-byte hex sig -> fetch/XHR URL
+  const mediaIdToMaster = new Map(); // mediaId -> master .m3u8/.mpd URL
 
   const MEDIA_URL_HINT_RE =
     /\.(m4s|m4a|m4v|mp4|ts|webm|mkv|m3u8|m3u|mpd|cmfv|cmfa)(?:[?#]|$)|video\.twimg\.com|\/amplify_video\/|\/ext_tw_video\/|\/tweet_video\/|v\.redd\.it|fbcdn\.net.*video|cdninstagram|tiktokcdn|vimeocdn|jwpcdn|cloudfront|akamaized/i;
@@ -45,6 +46,40 @@
     return /(?:^|[\/_\-.])(mp4a|aac|opus|aud|audio|audioonly|audio_only)(?:[\/_\-.0-9]|$)/.test(
       pathOnly
     );
+  }
+
+  // Rejects CMAF/fMP4 initialization segments (e.g. X/Twitter /vid/avc1/0/0/576x1024/*.mp4 = 842B)
+  // and timed media fragments so they are NEVER treated as standalone downloadable videos!
+  function isInitOrFragmentUrl(rawUrl) {
+    const lower = String(rawUrl || "").toLowerCase();
+    const pathOnly = lower.split("?")[0].split("#")[0];
+    if (/\/vid\/(?:avc1|av01|vp9|hevc|hvc1|mp4a)\/\d+\/\d+\//i.test(pathOnly)) return true;
+    if (/\.(ts|m4s|cmfv|cmfa)$/i.test(pathOnly)) return true;
+    if (/(?:^|[\/_\-.])(init|initseg|seg|segment|chunk|frag|fragment)[-_]?\d*\.(mp4|m4v|m4a|webm)$/i.test(pathOnly)) {
+      return true;
+    }
+    if (/[?&](bytestart|byteend|range)=/i.test(lower)) return true;
+    return false;
+  }
+
+  function isMasterPlaylistUrl(rawUrl) {
+    const lower = String(rawUrl || "").toLowerCase();
+    const pathOnly = lower.split("?")[0].split("#")[0];
+    if (!/\.(m3u8|m3u|mpd)$/.test(pathOnly)) return false;
+    if (isAudioOnlyUrl(rawUrl)) return false;
+    if (/\/avc1\/|\d{3,4}x\d{3,4}/i.test(pathOnly)) return false;
+    return true;
+  }
+
+  function recordMasterPlaylist(rawUrl) {
+    if (!isMasterPlaylistUrl(rawUrl)) return;
+    const id = extractMediaId(rawUrl);
+    if (!id) return;
+    mediaIdToMaster.set(id, rawUrl);
+    if (mediaIdToMaster.size > 60) {
+      const oldest = mediaIdToMaster.keys().next().value;
+      if (oldest) mediaIdToMaster.delete(oldest);
+    }
   }
 
   function bufferSig(raw) {
@@ -83,21 +118,20 @@
     } catch {}
   }
 
-  function isMasterOrFullMediaUrl(rawUrl) {
-    const lower = String(rawUrl || "").toLowerCase().split("?")[0].split("#")[0];
-    return /\.(m3u8|m3u|mpd|mp4|webm|mkv|mov)$/.test(lower) && !isAudioOnlyUrl(rawUrl);
-  }
-
   function stampMatchingVideo(blobUrl, streamUrl) {
     if (!blobUrl || !streamUrl) return;
     const mediaId = extractMediaId(streamUrl);
+    const knownMaster = mediaId ? mediaIdToMaster.get(mediaId) || "" : "";
     try {
       const vids = document.querySelectorAll("video");
       for (const v of vids) {
         if (v.currentSrc === blobUrl || v.src === blobUrl) {
           if (mediaId) v.dataset.drMediaId = mediaId;
-          const prev = v.dataset.drStreamUrl || "";
-          if (isMasterOrFullMediaUrl(streamUrl) || (!prev && !isAudioOnlyUrl(streamUrl))) {
+          // SourceBuffer.appendBuffer ONLY carries MSE init/media chunks (never full progressive MP4s!).
+          // Only stamp drStreamUrl with a real master playlist URL, never an init/chunk .mp4!
+          if (knownMaster) {
+            v.dataset.drStreamUrl = knownMaster;
+          } else if (isMasterPlaylistUrl(streamUrl)) {
             v.dataset.drStreamUrl = streamUrl;
           }
         }
@@ -170,7 +204,7 @@
     };
   }
 
-  // 4. Hook Response.prototype.arrayBuffer (read-only stamp on resolved ArrayBuffer)
+  // 4. Hook Response.prototype.arrayBuffer & .text (read-only URL tracking for MSE & cached manifests)
   if (typeof Response !== "undefined" && Response.prototype?.arrayBuffer) {
     const origAb = Response.prototype.arrayBuffer;
     Response.prototype.arrayBuffer = function () {
@@ -180,6 +214,18 @@
         p.then((buf) => recordMediaBuffer(buf, respUrl)).catch(() => {});
       }
       return p;
+    };
+  }
+  if (typeof Response !== "undefined" && Response.prototype?.text) {
+    const origText = Response.prototype.text;
+    Response.prototype.text = function () {
+      try {
+        const respUrl = this.url || "";
+        if (respUrl && isMasterPlaylistUrl(respUrl)) {
+          recordMasterPlaylist(respUrl);
+        }
+      } catch {}
+      return origText.apply(this, arguments);
     };
   }
 
@@ -202,6 +248,9 @@
             function () {
               try {
                 const finalUrl = this.responseURL || u;
+                if (isMasterPlaylistUrl(finalUrl)) {
+                  recordMasterPlaylist(finalUrl);
+                }
                 if (this.response instanceof ArrayBuffer) {
                   recordMediaBuffer(this.response, finalUrl);
                 }
@@ -218,17 +267,22 @@
   // 6. On-demand React fiber / player props probe for a specific <video> element
   // Works on X/Twitter, Instagram, TikTok, etc. even BEFORE the video plays!
   function probeFiberForVideo(videoEl) {
-    const found = { mediaId: "", streamUrl: "" };
+    const found = { mediaId: "", streamUrl: "", mp4Fallback: "", mp4Score: 0 };
     if (!videoEl) return found;
 
-    // First check MSE blob mapping directly
+    // First grab mediaId from MSE blob mapping (NEVER treat MSE chunk URL as streamUrl!)
     const curSrc = videoEl.currentSrc || videoEl.src || "";
     if (curSrc.startsWith("blob:")) {
       const mapped = blobToStreamUrl.get(curSrc);
       if (mapped) {
-        found.streamUrl = mapped;
-        found.mediaId = extractMediaId(mapped);
-        if (found.mediaId) return found;
+        const id = extractMediaId(mapped);
+        if (id) found.mediaId = id;
+        if (isMasterPlaylistUrl(mapped)) {
+          found.streamUrl = mapped;
+        } else if (id && mediaIdToMaster.has(id)) {
+          found.streamUrl = mediaIdToMaster.get(id) || "";
+        }
+        if (found.mediaId && found.streamUrl) return found;
       }
     }
 
@@ -244,9 +298,12 @@
       }
       node = node.parentElement;
     }
-    if (!fiber) return found;
+    if (!fiber) {
+      if (!found.streamUrl && found.mp4Fallback) found.streamUrl = found.mp4Fallback;
+      return found;
+    }
 
-    let budget = 140;
+    let budget = 160;
     const visited = new WeakSet();
     const scanVal = (val, depth) => {
       if (!val || depth > 5 || budget <= 0) return;
@@ -254,16 +311,21 @@
         if (val.startsWith("http://") || val.startsWith("https://")) {
           const id = extractMediaId(val);
           if (id && !found.mediaId) found.mediaId = id;
-          if (
-            /\.m3u8(?:[?#]|$)/i.test(val) &&
+          if (isMasterPlaylistUrl(val)) {
+            found.streamUrl = val;
+            if (id) found.mediaId = id;
+          } else if (
+            /video\.twimg\.com\/.*\.mp4(?:[?#]|$)/i.test(val) &&
             !isAudioOnlyUrl(val) &&
-            !/\/avc1\/|\d{3,4}x\d{3,4}/i.test(val)
+            !isInitOrFragmentUrl(val)
           ) {
-            found.streamUrl = val;
-            if (id) found.mediaId = id;
-          } else if (!found.streamUrl && /video\.twimg\.com\/.*\.mp4/i.test(val)) {
-            found.streamUrl = val;
-            if (id) found.mediaId = id;
+            const dim = val.match(/\/(\d{3,4})x(\d{3,4})\//);
+            const score = dim ? Number(dim[1]) * Number(dim[2]) : 1;
+            if (score > found.mp4Score) {
+              found.mp4Score = score;
+              found.mp4Fallback = val;
+              if (id && !found.mediaId) found.mediaId = id;
+            }
           }
         }
         return;
@@ -314,6 +376,12 @@
       cur = cur.return;
     }
 
+    if (!found.streamUrl && found.mediaId && mediaIdToMaster.has(found.mediaId)) {
+      found.streamUrl = mediaIdToMaster.get(found.mediaId) || "";
+    }
+    if (!found.streamUrl && found.mp4Fallback) {
+      found.streamUrl = found.mp4Fallback;
+    }
     return found;
   }
 

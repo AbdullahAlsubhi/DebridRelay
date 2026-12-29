@@ -721,7 +721,13 @@ function isNoisySegmentUrl(rawUrl) {
   if (lower.includes("googlevideo.com/videoplayback")) return true;
   const pathOnly = lower.split("?")[0].split("#")[0];
   if (/\.(ts|m4s|cmfv|cmfa|vtt|srt|jpg|jpeg|png|webp|gif|svg|css|js)$/.test(pathOnly)) return true;
+  // Reject X/Twitter CMAF/fMP4 init (/0/0/) and timed chunk (/0/3000/) segments ending in .mp4
+  if (/\/vid\/(?:avc1|av01|vp9|hevc|hvc1|mp4a)\/\d+\/\d+\//i.test(pathOnly)) return true;
+  if (/(?:^|[\/_\-.])(init|initseg|seg|segment|chunk|frag|fragment)[-_]?\d*\.(mp4|m4v|m4a|webm)$/i.test(pathOnly)) {
+    return true;
+  }
   if (/\/(seg|segment|chunk|frag|fragment)[-_]?\d+/i.test(pathOnly)) return true;
+  if (/[?&](bytestart|byteend|range)=/i.test(lower)) return true;
   return false;
 }
 
@@ -1738,6 +1744,18 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const preferredHeight =
           !audioOnly && Number(msg.preferredHeight) > 0 ? Math.round(Number(msg.preferredHeight)) : 0;
         let targetUrl = media.url.split("#")[0];
+        // Safety net: if a CMAF init/chunk URL ever slipped through, upgrade to matching master stream
+        if (isNoisySegmentUrl(targetUrl)) {
+          const tabId = sender?.tab?.id;
+          const mId = media.mediaId || extractMediaMeta(targetUrl).mediaId;
+          const list = typeof tabId === "number" ? getTabVideosList(tabId) : [];
+          const better =
+            list.find((v) => mId && v.mediaId === mId && !isNoisySegmentUrl(v.url)) ||
+            list.find((v) => !isNoisySegmentUrl(v.url));
+          if (better) {
+            targetUrl = better.url.split("#")[0];
+          }
+        }
         let filename = media.name || "";
         if (audioOnly) {
           const base = String(filename || media.tabTitle || "Audio")
