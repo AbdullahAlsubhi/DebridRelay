@@ -1,4 +1,4 @@
-// DebridRelay Floating Video Downloader Overlay (v2.0.0)
+// DebridRelay Floating Video Downloader Overlay (v2.0.1)
 // - Runs inside a closed Shadow DOM so page CSS never interferes.
 // - Click "Download video" -> instant download of the best default stream.
 // - Click arrow (▾) -> open dropdown with all detected streams / qualities + "Always hide".

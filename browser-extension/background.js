@@ -1,4 +1,4 @@
-// DebridRelay Browser Integration v2.0.0 — Manifest V3 Background Worker
+// DebridRelay Browser Integration v2.0.1 — Manifest V3 Background Worker
 // Works in Chrome, Edge, Brave, Opera, Vivaldi (Service Worker) & Firefox (MV3 Event Page).
 //
 // Transport:

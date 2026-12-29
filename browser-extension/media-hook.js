@@ -1,4 +1,4 @@
-// DebridRelay MAIN-World Per-Video Stream Binder (v2.0.0)
+// DebridRelay MAIN-World Per-Video Stream Binder (v2.0.1)
 // Runs at document_start in the page's MAIN world (read-only, zero mutation of media bytes).
 // Links each <video> element directly to its exact network stream URL / media ID via:
 //   1. MediaSource + SourceBuffer.appendBuffer + fetch/XHR ArrayBuffer tracking (works across all MSE sites)
