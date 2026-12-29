@@ -8,7 +8,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.media.MediaScannerConnection
+import java.nio.ByteBuffer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -611,6 +616,179 @@ object AndroidBridge {
                 put("ok", false)
                 put("error", e.message ?: e.javaClass.simpleName)
             }.toString()
+        }
+    }
+
+    @JvmStatic
+    fun isMediaEngineAvailable(context: Context): Boolean {
+        return try {
+            val py = ensurePython(context)
+            val host = py.getModule("dbx_media_host")
+            host.callAttr("is_available", context.filesDir.absolutePath).toBoolean()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @JvmStatic
+    fun probeMediaUrl(context: Context, url: String): String {
+        return try {
+            val py = ensurePython(context)
+            val host = py.getModule("dbx_media_host")
+            host.callAttr("probe_media", url, context.filesDir.absolutePath).toString()
+        } catch (e: Exception) {
+            JSONObject().apply {
+                put("ok", false)
+                put("error", e.message ?: e.javaClass.simpleName)
+            }.toString()
+        }
+    }
+
+    @JvmStatic
+    fun probePlaylistUrl(context: Context, url: String, maxEntries: Int): String {
+        return try {
+            val py = ensurePython(context)
+            val host = py.getModule("dbx_media_host")
+            host.callAttr("probe_playlist", url, maxEntries, context.filesDir.absolutePath).toString()
+        } catch (e: Exception) {
+            JSONObject().apply {
+                put("ok", false)
+                put("error", e.message ?: e.javaClass.simpleName)
+            }.toString()
+        }
+    }
+
+    @JvmStatic
+    fun resolveMediaStream(context: Context, url: String, formatKey: String): String {
+        return try {
+            val py = ensurePython(context)
+            val host = py.getModule("dbx_media_host")
+            host.callAttr("resolve_stream", url, formatKey, context.filesDir.absolutePath).toString()
+        } catch (e: Exception) {
+            JSONObject().apply {
+                put("ok", false)
+                put("error", e.message ?: e.javaClass.simpleName)
+            }.toString()
+        }
+    }
+
+    /**
+     * Losslessly muxes a video-only MP4 file and an audio-only M4A file into a single playable
+     * MP4 using Android's native MediaExtractor + MediaMuxer (zero re-encoding, zero APK bloat).
+     * Returns empty string on success or an error message on failure.
+     */
+    @JvmStatic
+    fun muxMp4(context: Context, videoPath: String, audioPath: String, outputPath: String): String {
+        val vExtractor = MediaExtractor()
+        val aExtractor = MediaExtractor()
+        var muxer: MediaMuxer? = null
+        var started = false
+        val outFile = File(outputPath)
+        return try {
+            outFile.parentFile?.mkdirs()
+            if (outFile.exists()) outFile.delete()
+
+            vExtractor.setDataSource(videoPath)
+            var srcVideoTrack = -1
+            var videoFormat: MediaFormat? = null
+            for (i in 0 until vExtractor.trackCount) {
+                val fmt = vExtractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("video/")) {
+                    srcVideoTrack = i
+                    videoFormat = fmt
+                    break
+                }
+            }
+            if (srcVideoTrack < 0 || videoFormat == null) {
+                return "No video track found in downloaded stream"
+            }
+
+            aExtractor.setDataSource(audioPath)
+            var srcAudioTrack = -1
+            var audioFormat: MediaFormat? = null
+            for (i in 0 until aExtractor.trackCount) {
+                val fmt = aExtractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    srcAudioTrack = i
+                    audioFormat = fmt
+                    break
+                }
+            }
+            if (srcAudioTrack < 0 || audioFormat == null) {
+                return "No audio track found in downloaded stream"
+            }
+
+            muxer = MediaMuxer(outputPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            if (videoFormat.containsKey(MediaFormat.KEY_ROTATION)) {
+                try {
+                    muxer.setOrientationHint(videoFormat.getInteger(MediaFormat.KEY_ROTATION))
+                } catch (_: Exception) {
+                }
+            }
+
+            val dstVideoTrack = muxer.addTrack(videoFormat)
+            val dstAudioTrack = muxer.addTrack(audioFormat)
+            muxer.start()
+            started = true
+
+            val buffer = ByteBuffer.allocateDirect(2 * 1024 * 1024)
+            val info = MediaCodec.BufferInfo()
+
+            fun copyTrack(extractor: MediaExtractor, srcTrack: Int, dstTrack: Int) {
+                extractor.selectTrack(srcTrack)
+                var lastPts = -1L
+                while (true) {
+                    buffer.clear()
+                    val size = extractor.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    var pts = extractor.sampleTime
+                    if (pts < 0L) pts = if (lastPts >= 0L) lastPts else 0L
+                    if (lastPts >= 0L && pts < lastPts) pts = lastPts
+                    lastPts = pts
+                    val sampleFlags = extractor.sampleFlags
+                    var codecFlags = 0
+                    if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                        codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    }
+                    info.offset = 0
+                    info.size = size
+                    info.presentationTimeUs = pts
+                    info.flags = codecFlags
+                    muxer.writeSampleData(dstTrack, buffer, info)
+                    extractor.advance()
+                }
+            }
+
+            copyTrack(vExtractor, srcVideoTrack, dstVideoTrack)
+            copyTrack(aExtractor, srcAudioTrack, dstAudioTrack)
+            ""
+        } catch (e: Exception) {
+            try {
+                if (outFile.exists()) outFile.delete()
+            } catch (_: Exception) {
+            }
+            "Android MP4 mux failed: ${e.message ?: e.javaClass.simpleName}"
+        } finally {
+            try {
+                vExtractor.release()
+            } catch (_: Exception) {
+            }
+            try {
+                aExtractor.release()
+            } catch (_: Exception) {
+            }
+            if (muxer != null) {
+                try {
+                    if (started) muxer.stop()
+                } catch (_: Exception) {
+                }
+                try {
+                    muxer.release()
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 

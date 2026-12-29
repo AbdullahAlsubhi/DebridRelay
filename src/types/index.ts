@@ -454,6 +454,7 @@ export interface AppSettings {
   extract_use_hatchzip?: boolean;
   hatchzip_path?: string;
   organize_media_folders?: boolean;
+  auto_categorize_downloads?: boolean;
   media_server_kind?: string;
   media_server_url?: string;
   media_server_token?: string;
@@ -578,4 +579,20 @@ export interface YtdlpMediaInfo {
   webpage_url: string;
   extractor: string | null;
   presets: YtdlpFormatPreset[];
+}
+
+export interface PlaylistEntry {
+  id: string;
+  title: string;
+  url: string;
+  duration_seconds: number | null;
+  uploader: string | null;
+  thumbnail: string | null;
+}
+
+export interface PlaylistInfo {
+  title: string;
+  uploader: string | null;
+  webpage_url: string;
+  entries: PlaylistEntry[];
 }

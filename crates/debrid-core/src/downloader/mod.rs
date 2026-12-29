@@ -731,8 +731,9 @@ impl DownloadManager {
         }
 
         let settings = self.inner.settings.read().await.clone();
-        let target_dir = save_dir
-            .filter(|s| !s.trim().is_empty())
+        let explicit_save_dir = save_dir.filter(|s| !s.trim().is_empty());
+        let mut target_dir = explicit_save_dir
+            .clone()
             .unwrap_or_else(|| settings.download_dir.clone());
         std::fs::create_dir_all(&target_dir)?;
 
@@ -742,7 +743,7 @@ impl DownloadManager {
             .map(str::trim)
             .filter(|s| !s.is_empty());
 
-        let (dest_dir, clean_name) = if !is_cloud_zip && !is_hls && !is_ytdlp {
+        let (mut dest_dir, clean_name) = if !is_cloud_zip && !is_hls && !is_ytdlp {
             if let Some(rel) = rel_candidate {
                 resolve_member_destination(
                     Path::new(&target_dir),
@@ -766,6 +767,27 @@ impl DownloadManager {
             };
             (PathBuf::from(&target_dir), sanitize_filename(&normalized_raw))
         };
+
+        // Auto-categorize single-file downloads into Videos/Music/Archives/Programs/Documents/Images
+        // Guardrails:
+        // 1) Never split multi-file packs/torrents (`rel_candidate` / `root_folder_hint` must be None)
+        // 2) Never override a user's manually chosen custom folder (only applies when saving into default download_dir)
+        // 3) Anti-double-nesting handled by `apply_category_folder`
+        let is_default_root = {
+            let a = target_dir.trim().trim_end_matches(['/', '\\']);
+            let b = settings.download_dir.trim().trim_end_matches(['/', '\\']);
+            !b.is_empty() && a.eq_ignore_ascii_case(b)
+        };
+        if settings.auto_categorize_downloads
+            && rel_candidate.is_none()
+            && root_folder_hint.is_none()
+            && is_default_root
+        {
+            if let Some(cat_dir) = crate::apply_category_folder(&dest_dir, &clean_name) {
+                dest_dir = cat_dir;
+                target_dir = dest_dir.to_string_lossy().to_string();
+            }
+        }
 
         std::fs::create_dir_all(&dest_dir)?;
         let file_path = unique_file_path(&dest_dir, &clean_name);
@@ -1000,6 +1022,129 @@ impl DownloadManager {
         self.emit_snapshot().await;
         self.schedule_queued().await;
         Ok(())
+    }
+
+    /// Replaces the download URL of an unfinished task while preserving all existing `.debridpart`
+    /// bytes and `.debridmeta.json` segment cursors so expired temporary links (HTTP 403/410/401)
+    /// can resume right where they left off without restarting from zero.
+    pub async fn update_download_url(
+        &self,
+        id: &str,
+        new_url: String,
+        auto_resume: bool,
+    ) -> Result<DownloadTask> {
+        let trimmed = new_url.trim().to_string();
+        if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+            return Err(DebridError::InvalidInput(
+                "New download URL must start with http:// or https://".into(),
+            ));
+        }
+
+        let op_lock = self.task_op_lock(id);
+        let _op_guard = op_lock.lock().await;
+
+        // If task is currently running, pause and await full disk flush first
+        let wait_rx = {
+            let controls = self.inner.controls.lock().await;
+            if let Some(ctrl) = controls.get(id) {
+                let _ = ctrl.stop_tx.send(StopSignal::Paused);
+                Some(ctrl.done_rx.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(rx) = wait_rx {
+            let settled = wait_settled(rx, Duration::from_secs(120)).await;
+            if !settled {
+                return Err(DebridError::Other(
+                    "Download is still pausing — try updating the link again in a moment".into(),
+                ));
+            }
+        }
+
+        let (updated_task, file_path_for_meta, stored_url, preserved_bytes, total_bytes) = {
+            let mut tasks = self.inner.tasks.write().await;
+            let t = tasks
+                .get_mut(id)
+                .ok_or_else(|| DebridError::NotFound(format!("Download {id}")))?;
+            if t.status == DownloadStatus::Completed {
+                return Err(DebridError::InvalidInput(
+                    "Cannot update URL on an already completed download".into(),
+                ));
+            }
+            if t.url.starts_with("cloud-zip://") {
+                return Err(DebridError::InvalidInput(
+                    "Cloud archive downloads refresh links automatically from your Debrid account"
+                        .into(),
+                ));
+            }
+            let next_stored_url = if let Some((fmt_key, _)) = ytdlp::parse_ytdlp_task_url(&t.url) {
+                ytdlp::encode_ytdlp_task_url(fmt_key, &trimmed)
+            } else {
+                trimmed.clone()
+            };
+            t.url = next_stored_url.clone();
+            t.remote_host = crate::diagnostics::url_host_only(&trimmed);
+            t.error = None;
+            t.waiting_for_network = false;
+            t.speed_bytes_per_sec = 0;
+            t.eta_seconds = None;
+            if auto_resume {
+                t.status = DownloadStatus::Queued;
+            } else if matches!(
+                t.status,
+                DownloadStatus::Queued | DownloadStatus::Starting | DownloadStatus::Downloading
+            ) {
+                t.status = DownloadStatus::Paused;
+            }
+            self.inner.storage.upsert_download(t)?;
+            (
+                t.clone(),
+                t.file_path.clone(),
+                next_stored_url,
+                t.downloaded_bytes,
+                t.total_bytes,
+            )
+        };
+
+        // Update saved resume sidecar (`final_url` & `url`) so `run_planned` immediately uses
+        // the fresh URL while keeping exact `size`, `segments`, and 64-byte overlap verification!
+        let meta_path = self.meta_path_for(&file_path_for_meta);
+        let legacy_meta = meta_file_path(&file_path_for_meta);
+        for candidate in [&meta_path, &legacy_meta] {
+            if let Some(mut saved) = ResumeState::load(candidate) {
+                saved.url = stored_url.clone();
+                saved.final_url = trimmed.clone();
+                saved.etag = None;
+                saved.last_modified = None;
+                let _ = saved.write_atomic(candidate);
+            }
+        }
+
+        let host_label = updated_task
+            .remote_host
+            .as_deref()
+            .unwrap_or("new host");
+        self.record_event(
+            id,
+            "INFO",
+            if preserved_bytes > 0 {
+                format!(
+                    "Updated download URL (host: {host_label}); preserved {} / {}",
+                    fmt_bytes_brief(preserved_bytes),
+                    fmt_bytes_brief(total_bytes)
+                )
+            } else {
+                format!("Updated download URL (host: {host_label})")
+            },
+        );
+
+        drop(_op_guard);
+        self.emit_snapshot().await;
+        if auto_resume {
+            self.schedule_queued().await;
+        }
+        Ok(updated_task)
     }
 
     /// Stops (pauses) ALL downloading, starting, and queued tasks cleanly, awaiting full
@@ -3108,10 +3253,32 @@ impl DownloadManager {
             let is_video = crate::subtitles::parser::is_video_file(&final_path);
 
             // Optional auto-sorting into Movies/Title (Year)/ or TV/Show/Season XX/ (OFF by default)
+            // If auto-categorize placed the file inside `<download_dir>/Videos`, use `<download_dir>`
+            // as library root so movies/TV go to `Movies/...` instead of `Videos/Movies/...`.
             if settings_snapshot.organize_media_folders && is_video && !task_save_dir.trim().is_empty()
             {
+                let organize_base = {
+                    let save_p = Path::new(&task_save_dir);
+                    let default_p = Path::new(&settings_snapshot.download_dir);
+                    if save_p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.eq_ignore_ascii_case("Videos"))
+                        && save_p.parent().is_some_and(|par| {
+                            par.to_string_lossy()
+                                .trim_end_matches(['/', '\\'])
+                                .eq_ignore_ascii_case(
+                                    default_p.to_string_lossy().trim_end_matches(['/', '\\']),
+                                )
+                        })
+                    {
+                        default_p
+                    } else {
+                        save_p
+                    }
+                };
                 if let Some(target_path) =
-                    crate::organize_video_destination(Path::new(&task_save_dir), &final_path)
+                    crate::organize_video_destination(organize_base, &final_path)
                 {
                     let src = final_path.clone();
                     let dst = target_path.clone();
@@ -4349,6 +4516,548 @@ impl DownloadManager {
     }
 
     #[allow(clippy::too_many_arguments)]
+    async fn download_media_track(
+        &self,
+        url: &str,
+        headers: &HashMap<String, String>,
+        dest_path: &Path,
+        max_conns: usize,
+        shared_downloaded: Arc<AtomicU64>,
+        shared_total: Arc<AtomicU64>,
+        stop_rx: watch::Receiver<StopSignal>,
+    ) -> Result<u64> {
+        use futures_util::StreamExt;
+
+        let hdr_opt = (!headers.is_empty()).then_some(headers);
+
+        // Quick Range probe to discover exact length and Range support
+        let probe_req = apply_custom_headers(
+            self.inner
+                .client
+                .get(url)
+                .header(RANGE, "bytes=0-0")
+                .header("Accept-Encoding", "identity"),
+            hdr_opt,
+        );
+        let probe_resp = probe_req.send().await?;
+        if !probe_resp.status().is_success() {
+            return Err(DebridError::Other(format!(
+                "Media stream returned HTTP {}",
+                probe_resp.status()
+            )));
+        }
+
+        let mut supports_range = probe_resp.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        let mut track_len: Option<u64> = None;
+        if let Some(cr) = probe_resp
+            .headers()
+            .get(CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+        {
+            if let Some(total_str) = cr.rsplit('/').next() {
+                if let Ok(tot) = total_str.trim().parse::<u64>() {
+                    if tot > 0 {
+                        track_len = Some(tot);
+                        supports_range = true;
+                    }
+                }
+            }
+        }
+        if track_len.is_none() && probe_resp.status() == reqwest::StatusCode::OK {
+            track_len = probe_resp.content_length().filter(|&n| n > 0);
+        }
+        drop(probe_resp);
+
+        if let Some(len) = track_len {
+            shared_total.fetch_add(len, Ordering::Relaxed);
+        }
+
+        if let Some(parent) = dest_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        let conns = if supports_range {
+            if let Some(len) = track_len {
+                if len >= 2 * 1024 * 1024 {
+                    max_conns.clamp(1, 4)
+                } else {
+                    1
+                }
+            } else {
+                1
+            }
+        } else {
+            1
+        };
+
+        if conns > 1 {
+            let total = track_len.unwrap();
+            let file = OpenOptions::new()
+                .create(true)
+                .read(true)
+                .write(true)
+                .truncate(true)
+                .open(dest_path)?;
+            file.set_len(total)?;
+            let file_arc = Arc::new(file);
+
+            let chunk_size = total.div_ceil(conns as u64);
+            let mut handles = Vec::with_capacity(conns);
+
+            for idx in 0..conns {
+                let start = (idx as u64) * chunk_size;
+                if start >= total {
+                    break;
+                }
+                let end_inclusive = ((idx as u64 + 1) * chunk_size).min(total) - 1;
+                let mgr = self.clone();
+                let u = url.to_string();
+                let hdrs = headers.clone();
+                let f = file_arc.clone();
+                let dl_ctr = shared_downloaded.clone();
+                let mut s_rx = stop_rx.clone();
+
+                handles.push(tokio::spawn(async move {
+                    let mut cursor = start;
+                    let mut attempts = 0u32;
+                    while cursor <= end_inclusive {
+                        if *s_rx.borrow() != StopSignal::Running {
+                            return Ok::<(), DebridError>(());
+                        }
+                        let req = apply_custom_headers(
+                            mgr.inner
+                                .client
+                                .get(&u)
+                                .header(RANGE, format!("bytes={cursor}-{end_inclusive}"))
+                                .header("Accept-Encoding", "identity"),
+                            (!hdrs.is_empty()).then_some(&hdrs),
+                        );
+                        match req.send().await {
+                            Ok(resp) if resp.status().is_success() => {
+                                let mut stream = resp.bytes_stream();
+                                let mut failed_mid = false;
+                                while let Some(item) = tokio::select! {
+                                    _ = s_rx.changed() => None,
+                                    chunk = stream.next() => chunk,
+                                } {
+                                    if *s_rx.borrow() != StopSignal::Running {
+                                        return Ok(());
+                                    }
+                                    match item {
+                                        Ok(bytes) => {
+                                            if bytes.is_empty() {
+                                                continue;
+                                            }
+                                            let remaining = (end_inclusive - cursor + 1) as usize;
+                                            let slice = &bytes[..bytes.len().min(remaining)];
+                                            let write_at = cursor;
+                                            let owned = slice.to_vec();
+                                            let f_write = f.clone();
+                                            tokio::task::spawn_blocking(move || {
+                                                write_all_at(&f_write, write_at, &owned)
+                                            })
+                                            .await
+                                            .map_err(|e| {
+                                                DebridError::Other(format!("Disk write panicked: {e}"))
+                                            })??;
+                                            cursor += slice.len() as u64;
+                                            dl_ctr.fetch_add(slice.len() as u64, Ordering::Relaxed);
+                                            mgr.throttle_if_needed(
+                                                slice.len() as u64,
+                                                &mut s_rx,
+                                                None,
+                                            )
+                                            .await;
+                                        }
+                                        Err(e) => {
+                                            attempts += 1;
+                                            if attempts > 4 {
+                                                return Err(DebridError::Http(e));
+                                            }
+                                            failed_mid = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if *s_rx.borrow() != StopSignal::Running {
+                                    return Ok(());
+                                }
+                                if failed_mid {
+                                    tokio::time::sleep(Duration::from_millis(450 * attempts as u64))
+                                        .await;
+                                    continue;
+                                }
+                                if cursor <= end_inclusive {
+                                    attempts += 1;
+                                    if attempts > 4 {
+                                        return Err(DebridError::Other(
+                                            "Media stream ended prematurely".into(),
+                                        ));
+                                    }
+                                    tokio::time::sleep(Duration::from_millis(450 * attempts as u64))
+                                        .await;
+                                }
+                            }
+                            Ok(resp) => {
+                                let code = resp.status();
+                                attempts += 1;
+                                if attempts > 3
+                                    || (!code.is_server_error() && code.as_u16() != 429)
+                                {
+                                    return Err(DebridError::Other(format!(
+                                        "Media stream returned HTTP {code}"
+                                    )));
+                                }
+                                tokio::time::sleep(Duration::from_millis(600 * attempts as u64))
+                                    .await;
+                            }
+                            Err(e) => {
+                                attempts += 1;
+                                if attempts > 4 {
+                                    return Err(DebridError::Http(e));
+                                }
+                                tokio::time::sleep(Duration::from_millis(600 * attempts as u64))
+                                    .await;
+                            }
+                        }
+                    }
+                    Ok(())
+                }));
+            }
+
+            for h in handles {
+                h.await
+                    .map_err(|e| DebridError::Other(format!("Track worker panicked: {e}")))??;
+            }
+            if *stop_rx.borrow() != StopSignal::Running {
+                return Ok(0);
+            }
+            file_arc.sync_data()?;
+            return Ok(total);
+        }
+
+        // Single-stream download (used for small audio tracks or servers without Range)
+        let mut s_rx = stop_rx;
+        let req = apply_custom_headers(
+            self.inner
+                .client
+                .get(url)
+                .header("Accept-Encoding", "identity"),
+            hdr_opt,
+        );
+        let resp = req.send().await?;
+        if !resp.status().is_success() {
+            return Err(DebridError::Other(format!(
+                "Media stream returned HTTP {}",
+                resp.status()
+            )));
+        }
+        if track_len.is_none() {
+            if let Some(cl) = resp.content_length().filter(|&n| n > 0) {
+                shared_total.fetch_add(cl, Ordering::Relaxed);
+            }
+        }
+        let mut file = tokio::fs::File::create(dest_path).await?;
+        let mut stream = resp.bytes_stream();
+        let mut written = 0u64;
+        while let Some(item) = tokio::select! {
+            _ = s_rx.changed() => None,
+            chunk = stream.next() => chunk,
+        } {
+            if *s_rx.borrow() != StopSignal::Running {
+                return Ok(written);
+            }
+            let bytes = item?;
+            if bytes.is_empty() {
+                continue;
+            }
+            tokio::io::AsyncWriteExt::write_all(&mut file, &bytes).await?;
+            written += bytes.len() as u64;
+            shared_downloaded.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            self.throttle_if_needed(bytes.len() as u64, &mut s_rx, None)
+                .await;
+        }
+        tokio::io::AsyncWriteExt::flush(&mut file).await?;
+        Ok(written)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_embedded_media_download(
+        &self,
+        task_id: &str,
+        task: &mut DownloadTask,
+        format_key: &str,
+        real_url: &str,
+        final_path: &Path,
+        stop_rx: watch::Receiver<StopSignal>,
+        runner: Arc<dyn ytdlp::EmbeddedMediaRunner>,
+    ) -> Result<()> {
+        task.status = DownloadStatus::Downloading;
+        task.supports_range = true;
+        task.error = None;
+        task.waiting_for_network = false;
+        {
+            let mut map = self.inner.tasks.write().await;
+            if *stop_rx.borrow() != StopSignal::Running {
+                return Ok(());
+            }
+            if let Some(t) = map.get_mut(task_id) {
+                t.status = DownloadStatus::Downloading;
+                t.supports_range = true;
+                t.error = None;
+                t.waiting_for_network = false;
+                let _ = self.inner.storage.upsert_download(t);
+            } else {
+                return Ok(());
+            }
+        }
+        self.emit_snapshot().await;
+        self.record_event(
+            task_id,
+            "INFO",
+            format!("Resolving media stream (quality: {format_key})"),
+        );
+
+        let stream = ytdlp::resolve_embedded_media_stream(real_url, format_key).await?;
+        if *stop_rx.borrow() != StopSignal::Running {
+            return Ok(());
+        }
+
+        // Resolve clean output filename/extension (e.g. .m4a for audio-only)
+        let ext = stream.ext.trim().trim_start_matches('.').to_ascii_lowercase();
+        let ext = if ext.is_empty() {
+            if stream.is_audio_only { "m4a" } else { "mp4" }
+        } else {
+            ext.as_str()
+        };
+        let parent = final_path
+            .parent()
+            .unwrap_or_else(|| Path::new(&task.save_dir));
+        let cur_stem = final_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("video");
+        let cur_generic = cur_stem.eq_ignore_ascii_case("video")
+            || cur_stem.eq_ignore_ascii_case("watch")
+            || cur_stem.eq_ignore_ascii_case("download");
+        let target_stem = if cur_generic && !stream.title.trim().is_empty() {
+            sanitize_filename(stream.title.trim())
+        } else {
+            cur_stem.to_string()
+        };
+        let cur_ext = final_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let target_final = if cur_ext != ext || cur_generic {
+            unique_file_path(parent, &format!("{target_stem}.{ext}"))
+        } else {
+            final_path.to_path_buf()
+        };
+
+        {
+            let mut map = self.inner.tasks.write().await;
+            if let Some(t) = map.get_mut(task_id) {
+                t.file_path = target_final.to_string_lossy().to_string();
+                if let Some(fname) = target_final.file_name().and_then(|n| n.to_str()) {
+                    t.name = fname.to_string();
+                }
+                if let Some(est) = stream.approx_bytes {
+                    if t.total_bytes == 0 {
+                        t.total_bytes = est;
+                    }
+                }
+                let _ = self.inner.storage.upsert_download(t);
+            }
+        }
+        task.file_path = target_final.to_string_lossy().to_string();
+        self.emit_snapshot().await;
+
+        // HLS fallback: hand straight into pure-Rust parallel HLS engine
+        if hls::is_hls_url(&stream.video_url) {
+            let mut hls_task = task.clone();
+            hls_task.url = stream.video_url.clone();
+            if !stream.video_headers.is_empty() {
+                hls_task.request_headers = Some(stream.video_headers.clone());
+            }
+            let hls_part = part_file_path(&target_final.to_string_lossy());
+            return Box::pin(self.execute_hls_download(
+                task_id,
+                &mut hls_task,
+                &hls_part,
+                &target_final,
+                stop_rx,
+            ))
+            .await;
+        }
+
+        let shared_downloaded = Arc::new(AtomicU64::new(0));
+        let shared_total = Arc::new(AtomicU64::new(0));
+        let (tick_stop_tx, mut tick_stop_rx) = watch::channel(false);
+
+        let mgr_tick = self.clone();
+        let tid_tick = task_id.to_string();
+        let dl_tick = shared_downloaded.clone();
+        let tot_tick = shared_total.clone();
+        let approx_fallback = stream.approx_bytes.unwrap_or(0);
+        let ticker_handle = tokio::spawn(async move {
+            let mut prev_bytes = 0u64;
+            let mut prev_time = Instant::now();
+            let mut interval = tokio::time::interval(Duration::from_millis(300));
+            loop {
+                tokio::select! {
+                    _ = tick_stop_rx.changed() => {
+                        if *tick_stop_rx.borrow() {
+                            break;
+                        }
+                    }
+                    _ = interval.tick() => {
+                        let cur = dl_tick.load(Ordering::Relaxed);
+                        let exact_tot = tot_tick.load(Ordering::Relaxed);
+                        let tot = if exact_tot > 0 { exact_tot.max(cur) } else { approx_fallback.max(cur) };
+                        let elapsed = prev_time.elapsed().as_secs_f64().max(0.05);
+                        let delta = cur.saturating_sub(prev_bytes);
+                        let speed = (delta as f64 / elapsed).round() as u64;
+                        prev_bytes = cur;
+                        prev_time = Instant::now();
+                        let eta = (speed > 0 && tot > cur).then(|| (tot - cur) / speed);
+                        {
+                            let mut map = mgr_tick.inner.tasks.write().await;
+                            if let Some(t) = map.get_mut(&tid_tick) {
+                                t.downloaded_bytes = cur;
+                                if tot > 0 {
+                                    t.total_bytes = tot;
+                                }
+                                t.speed_bytes_per_sec = speed;
+                                t.eta_seconds = eta;
+                            }
+                        }
+                        mgr_tick.emit_snapshot().await;
+                    }
+                }
+            }
+        });
+
+        let conns = task.connections.clamp(1, 4);
+        let run_result: Result<u64> = if let Some(ref audio_url) = stream.audio_url {
+            let v_part = PathBuf::from(format!("{}.v.part", target_final.to_string_lossy()));
+            let a_part = PathBuf::from(format!("{}.a.part", target_final.to_string_lossy()));
+            let mux_tmp = PathBuf::from(format!("{}.mux.mp4", target_final.to_string_lossy()));
+
+            let res = tokio::try_join!(
+                self.download_media_track(
+                    &stream.video_url,
+                    &stream.video_headers,
+                    &v_part,
+                    conns,
+                    shared_downloaded.clone(),
+                    shared_total.clone(),
+                    stop_rx.clone(),
+                ),
+                self.download_media_track(
+                    audio_url,
+                    &stream.audio_headers,
+                    &a_part,
+                    2,
+                    shared_downloaded.clone(),
+                    shared_total.clone(),
+                    stop_rx.clone(),
+                ),
+            );
+
+            if *stop_rx.borrow() != StopSignal::Running {
+                let _ = std::fs::remove_file(&v_part);
+                let _ = std::fs::remove_file(&a_part);
+                let _ = std::fs::remove_file(&mux_tmp);
+                Ok(0)
+            } else {
+                match res {
+                    Ok(_) => {
+                        self.record_event(task_id, "INFO", "Muxing video & audio streams...");
+                        let v_str = v_part.to_string_lossy().to_string();
+                        let a_str = a_part.to_string_lossy().to_string();
+                        let o_str = mux_tmp.to_string_lossy().to_string();
+                        let r_clone = runner.clone();
+                        let mux_res = tokio::task::spawn_blocking(move || {
+                            r_clone.mux_mp4(&v_str, &a_str, &o_str)
+                        })
+                        .await
+                        .map_err(|e| DebridError::Other(format!("Media mux panicked: {e}")))?;
+
+                        let _ = std::fs::remove_file(&v_part);
+                        let _ = std::fs::remove_file(&a_part);
+
+                        if let Err(err_msg) = mux_res {
+                            let _ = std::fs::remove_file(&mux_tmp);
+                            Err(DebridError::Other(err_msg))
+                        } else {
+                            retry_rename(&mux_tmp, &target_final)?;
+                            let sz = std::fs::metadata(&target_final)
+                                .map(|m| m.len())
+                                .unwrap_or_else(|_| shared_downloaded.load(Ordering::Relaxed));
+                            Ok(sz)
+                        }
+                    }
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&v_part);
+                        let _ = std::fs::remove_file(&a_part);
+                        Err(e)
+                    }
+                }
+            }
+        } else {
+            let s_part = part_file_path(&target_final.to_string_lossy());
+            match self
+                .download_media_track(
+                    &stream.video_url,
+                    &stream.video_headers,
+                    &s_part,
+                    conns,
+                    shared_downloaded.clone(),
+                    shared_total.clone(),
+                    stop_rx.clone(),
+                )
+                .await
+            {
+                Ok(_) if *stop_rx.borrow() != StopSignal::Running => {
+                    let _ = std::fs::remove_file(&s_part);
+                    Ok(0)
+                }
+                Ok(_) => {
+                    retry_rename(&s_part, &target_final)?;
+                    let sz = std::fs::metadata(&target_final)
+                        .map(|m| m.len())
+                        .unwrap_or_else(|_| shared_downloaded.load(Ordering::Relaxed));
+                    Ok(sz)
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&s_part);
+                    Err(e)
+                }
+            }
+        };
+
+        let _ = tick_stop_tx.send(true);
+        let _ = ticker_handle.await;
+
+        if *stop_rx.borrow() != StopSignal::Running {
+            let mut map = self.inner.tasks.write().await;
+            if let Some(t) = map.get_mut(task_id) {
+                t.speed_bytes_per_sec = 0;
+                t.eta_seconds = None;
+                let _ = self.inner.storage.upsert_download(t);
+            }
+            return Ok(());
+        }
+
+        let final_size = run_result?;
+        self.mark_completed(task_id, final_size).await;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn execute_ytdlp_download(
         &self,
         task_id: &str,
@@ -4359,6 +5068,14 @@ impl DownloadManager {
         mut stop_rx: watch::Receiver<StopSignal>,
     ) -> Result<()> {
         use tokio::io::{AsyncBufReadExt, BufReader};
+
+        if let Some(runner) = ytdlp::embedded_media_runner() {
+            return self
+                .execute_embedded_media_download(
+                    task_id, task, format_key, real_url, final_path, stop_rx, runner,
+                )
+                .await;
+        }
 
         if ytdlp::find_ytdlp_binary().is_none()
             || crate::subtitles::sync::find_ffmpeg_binary().is_none()
@@ -8730,6 +9447,294 @@ mod tests {
         assert_eq!(
             row.expected_md5, None,
             "SHA-256 hash must not be written into expected_md5 column"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_auto_categorize_respects_multi_file_packs_and_custom_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root_dl = dir.path().join("Downloads");
+        let custom_dir = dir.path().join("CustomFolder");
+        std::fs::create_dir_all(&root_dl).unwrap();
+        std::fs::create_dir_all(&custom_dir).unwrap();
+
+        let storage = Arc::new(Storage::open(&dir.path().join("cat.db")).unwrap());
+        let mut settings = AppSettings::default();
+        settings.download_dir = root_dl.to_string_lossy().to_string();
+        settings.auto_categorize_downloads = true;
+        settings.max_concurrent_downloads = 0; // keep tasks queued without network
+        storage.save_settings(&settings).unwrap();
+
+        let mgr = DownloadManager::new(storage, settings, Client::new(), None).unwrap();
+
+        // 1. Single video saved to default root -> routed into Downloads/Videos
+        let single = mgr
+            .enqueue_full(
+                "https://example.test/sample.mp4".into(),
+                Some("sample.mp4".into()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            PathBuf::from(&single.save_dir),
+            root_dl.join("Videos"),
+            "Single video should be categorized into Videos subfolder"
+        );
+
+        // 2. Multi-file pack member (with relative_path / root_folder_hint) -> NEVER split!
+        let pack_member = mgr
+            .enqueue_full(
+                "https://example.test/setup.exe".into(),
+                Some("setup.exe".into()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some("OpenArchive-Pack/setup.exe".into()),
+                Some("OpenArchive-Pack".into()),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            PathBuf::from(&pack_member.save_dir),
+            root_dl,
+            "Multi-file pack member must NEVER be split into Programs/"
+        );
+
+        // 3. Explicit custom save folder -> NEVER overridden by auto-categorize!
+        let custom = mgr
+            .enqueue_full(
+                "https://example.test/clip.mp4".into(),
+                Some("clip.mp4".into()),
+                Some(custom_dir.to_string_lossy().to_string()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            PathBuf::from(&custom.save_dir),
+            custom_dir,
+            "User-picked custom save folder must not be overridden"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_update_download_url_preserves_progress_and_resumes_from_new_url() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let dl_dir = dir.path().join("downloads");
+        std::fs::create_dir_all(&dl_dir).unwrap();
+
+        // Deterministic 1.5 MiB payload
+        let total_size: usize = 1_536 * 1024;
+        let payload: Arc<Vec<u8>> = Arc::new(
+            (0..total_size)
+                .map(|i| ((i.wrapping_mul(131) ^ (i >> 7)) & 0xFF) as u8)
+                .collect(),
+        );
+        let fresh_range_hits = Arc::new(AtomicU64::new(0));
+        let fresh_hits_srv = fresh_range_hits.clone();
+        let payload_srv = payload.clone();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let srv = tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let data = payload_srv.clone();
+                let hits = fresh_hits_srv.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let Ok(n) = sock.read(&mut buf).await else { return; };
+                    if n == 0 { return; }
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    if path == "/expired" {
+                        let _ = sock
+                            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 7\r\nConnection: close\r\n\r\nExpired")
+                            .await;
+                        return;
+                    }
+                    // Parse Range header on `/fresh`
+                    let mut start = 0usize;
+                    let mut end = data.len() - 1;
+                    let mut is_partial = false;
+                    for line in req.lines() {
+                        if let Some(val) = line.strip_prefix("Range: bytes=").or_else(|| line.strip_prefix("range: bytes=")) {
+                            let mut parts = val.trim().split('-');
+                            if let Some(s) = parts.next().and_then(|v| v.parse::<usize>().ok()) {
+                                start = s.min(data.len() - 1);
+                                is_partial = true;
+                            }
+                            if let Some(e) = parts.next().and_then(|v| v.parse::<usize>().ok()) {
+                                end = e.min(data.len() - 1);
+                            }
+                        }
+                    }
+                    if start > 0 {
+                        hits.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let slice = &data[start..=end];
+                    let header = if is_partial {
+                        format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {start}-{end}/{}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                            slice.len(),
+                            data.len()
+                        )
+                    } else {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n",
+                            slice.len()
+                        )
+                    };
+                    let _ = sock.write_all(header.as_bytes()).await;
+                    let _ = sock.write_all(slice).await;
+                });
+            }
+        });
+
+        let storage = Arc::new(Storage::open(&dir.path().join("refresh.db")).unwrap());
+        let mut settings = AppSettings::default();
+        settings.download_dir = dl_dir.to_string_lossy().to_string();
+        settings.connections_per_download = 2;
+        settings.max_concurrent_downloads = 2;
+        settings.auto_fetch_subtitles = false;
+        storage.save_settings(&settings).unwrap();
+
+        let mgr = DownloadManager::new(storage.clone(), settings, Client::new(), None).unwrap();
+
+        // Pre-create a half-downloaded failed task whose `/expired` URL now returns 403!
+        let dest_path = dl_dir.join("archive.bin");
+        let part_path = part_file_path(&dest_path.to_string_lossy());
+        let meta_path = meta_file_path(&dest_path.to_string_lossy());
+        let half = (total_size / 2) as u64;
+
+        let part_file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(true)
+            .open(&part_path)
+            .unwrap();
+        part_file.set_len(total_size as u64).unwrap();
+        write_all_at(&part_file, 0, &payload[..half as usize]).unwrap();
+
+        let expired_url = format!("http://{addr}/expired");
+        let mut saved = ResumeState::new(
+            expired_url.clone(),
+            expired_url.clone(),
+            dest_path.clone(),
+            total_size as u64,
+            Some("\"old-etag\"".into()),
+            None,
+            vec![],
+        );
+        saved
+            .save(
+                &meta_path,
+                vec![planner::SavedSegment {
+                    start: 0,
+                    cursor: half,
+                    end: total_size as u64,
+                }],
+                &part_file,
+            )
+            .unwrap();
+        drop(part_file);
+
+        let task = DownloadTask {
+            id: "expired-link-task".into(),
+            name: "archive.bin".into(),
+            url: expired_url,
+            save_dir: dl_dir.to_string_lossy().to_string(),
+            file_path: dest_path.to_string_lossy().to_string(),
+            total_bytes: total_size as u64,
+            downloaded_bytes: half,
+            speed_bytes_per_sec: 0,
+            eta_seconds: None,
+            status: DownloadStatus::Failed,
+            priority: DownloadPriority::Normal,
+            queue_order: 1,
+            error: Some("Server returned HTTP 403 Forbidden".into()),
+            connections: 2,
+            supports_range: true,
+            segments: vec![SegmentProgress {
+                index: 0,
+                start: 0,
+                end: (total_size - 1) as u64,
+                downloaded: half,
+                done: false,
+            }],
+            source_provider: None,
+            cloud_source: None,
+            subtitle_summary: None,
+            waiting_for_network: false,
+            auto_subtitles_override: None,
+            extract_summary: None,
+            remote_host: Some(addr.to_string()),
+            is_sparse: false,
+            expected_md5: None,
+            integrity_status: None,
+            integrity_digest: None,
+            integrity_error: None,
+            request_headers: None,
+            created_at: Utc::now().to_rfc3339(),
+            completed_at: None,
+        };
+        storage.upsert_download(&task).unwrap();
+        mgr.inner.tasks.write().await.insert(task.id.clone(), task);
+
+        // Refresh the expired URL and resume!
+        let fresh_url = format!("http://{addr}/fresh");
+        mgr.update_download_url("expired-link-task", fresh_url, true)
+            .await
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let snap = mgr.snapshot().await;
+            let t = snap.tasks.iter().find(|x| x.id == "expired-link-task").unwrap();
+            if t.status == DownloadStatus::Completed {
+                break;
+            }
+            if t.status == DownloadStatus::Failed {
+                panic!("Resumed download with refreshed link failed: {:?}", t.error);
+            }
+            assert!(Instant::now() < deadline, "Timed out waiting for refreshed download");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        srv.abort();
+        let disk_bytes = std::fs::read(&dest_path).unwrap();
+        assert_eq!(disk_bytes, *payload, "Resumed file bytes must match 100%");
+        assert!(
+            fresh_range_hits.load(Ordering::Relaxed) >= 1,
+            "Fresh URL should have been fetched using Range offset > 0 (not restarted from 0)"
         );
     }
 }

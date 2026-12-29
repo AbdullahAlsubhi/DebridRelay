@@ -114,6 +114,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   extract_use_hatchzip: true,
   hatchzip_path: "",
   organize_media_folders: false,
+  auto_categorize_downloads: false,
   media_server_kind: "",
   media_server_url: "",
   media_server_token: "",
@@ -225,6 +226,7 @@ export default function App() {
     itemName: string;
     sizeHint?: number;
     duplicateTask?: DownloadTask | null;
+    isMultiFile?: boolean;
     resolve: (choice: SaveChoice | null) => void;
   } | null>(null);
   const savePromptQueueRef = useRef<
@@ -232,6 +234,7 @@ export default function App() {
       itemName: string;
       sizeHint?: number;
       duplicateTask?: DownloadTask | null;
+      isMultiFile?: boolean;
       resolve: (choice: SaveChoice | null) => void;
     }>
   >([]);
@@ -419,7 +422,7 @@ export default function App() {
     (
       itemName: string,
       sizeHint?: number,
-      opts?: { url?: string }
+      opts?: { url?: string; isMultiFile?: boolean }
     ): Promise<SaveChoice | null> => {
       const current = settingsRef.current;
       const duplicateTask = findDuplicateDownload(
@@ -433,7 +436,13 @@ export default function App() {
         return Promise.resolve({ dir: current.download_dir || "" });
       }
       return new Promise<SaveChoice | null>((resolve) => {
-        const entry = { itemName, sizeHint, duplicateTask, resolve };
+        const entry = {
+          itemName,
+          sizeHint,
+          duplicateTask,
+          isMultiFile: opts?.isMultiFile,
+          resolve,
+        };
         if (savePromptRef.current) {
           savePromptQueueRef.current.push(entry);
         } else {
@@ -455,10 +464,14 @@ export default function App() {
         });
       }
       try {
-        let updated = await api.rememberSaveDir(result.dir);
+        let updated = result.isAutoCategorizedSubdir
+          ? settingsRef.current
+          : await api.rememberSaveDir(result.dir);
         let patch: Partial<AppSettings> = {};
         if (result.dontAskFolderAgain) {
-          patch.download_dir = result.dir;
+          if (!result.isAutoCategorizedSubdir) {
+            patch.download_dir = result.dir;
+          }
           patch.ask_save_location = false;
         }
         if (result.rememberSubtitles && typeof result.fetchSubtitles === "boolean") {
@@ -1723,6 +1736,7 @@ export default function App() {
 
       <QuickAddModal
         open={quickAddOpen}
+        isAndroid={isAndroid}
         prefill={quickAddPrefill}
         onClose={() => {
           setQuickAddOpen(false);
@@ -1793,6 +1807,8 @@ export default function App() {
         itemName={savePrompt?.itemName ?? ""}
         sizeHint={savePrompt?.sizeHint ?? 0}
         duplicateTask={savePrompt?.duplicateTask ?? null}
+        autoCategorize={Boolean(settings.auto_categorize_downloads)}
+        isMultiFile={Boolean(savePrompt?.isMultiFile)}
         defaultDir={settings.download_dir}
         recentDirs={settings.recent_download_dirs ?? []}
         isAndroid={isAndroid}

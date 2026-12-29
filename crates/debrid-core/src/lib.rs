@@ -1410,6 +1410,25 @@ impl AppEngine {
         downloader::ytdlp::probe_media_url(&self.client, url).await
     }
 
+    pub async fn probe_playlist_url(
+        &self,
+        url: &str,
+        max_entries: Option<usize>,
+    ) -> Result<downloader::ytdlp::PlaylistInfo> {
+        downloader::ytdlp::probe_playlist_url(&self.client, url, max_entries.unwrap_or(100)).await
+    }
+
+    pub async fn update_download_url(
+        &self,
+        id: &str,
+        new_url: String,
+        auto_resume: bool,
+    ) -> Result<DownloadTask> {
+        self.downloads
+            .update_download_url(id, new_url, auto_resume)
+            .await
+    }
+
     pub async fn enqueue_ytdlp_download(
         &self,
         url: String,
@@ -2072,6 +2091,57 @@ fn sanitize_folder_segment(raw: &str) -> String {
         .trim_end_matches('.')
         .trim()
         .to_string()
+}
+
+/// Maps a single file's extension to a clean category subfolder name (`Videos`, `Music`,
+/// `Archives`, `Programs`, `Documents`, `Images`), or `None` for sidecars/subtitles/packs/unknowns.
+pub fn categorize_filename(file_name: &str) -> Option<&'static str> {
+    let base = file_name
+        .trim()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let (_, ext) = base.rsplit_once('.')?;
+    match ext {
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "ts" | "m2ts" | "wmv" | "flv" | "mpg"
+        | "mpeg" | "3gp" => Some("Videos"),
+        "mp3" | "m4a" | "flac" | "wav" | "ogg" | "opus" | "aac" | "wma" | "alac" | "aiff" => {
+            Some("Music")
+        }
+        "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst" | "lz4" | "cab" => {
+            Some("Archives")
+        }
+        "exe" | "msi" | "apk" | "xapk" | "deb" | "rpm" | "appimage" | "dmg" | "pkg" | "iso"
+        | "img" | "msix" => Some("Programs"),
+        "pdf" | "epub" | "mobi" | "azw3" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx"
+        | "txt" | "md" | "csv" | "rtf" | "odt" => Some("Documents"),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg" | "bmp" | "tiff" | "heic" | "avif"
+        | "psd" => Some("Images"),
+        _ => None,
+    }
+}
+
+/// Returns `<base_dir>/<Category>` for a single-file download, guarding against double-nesting
+/// if `base_dir` is already a category folder (`Videos`, `Music`, `Archives`, `Programs`,
+/// `Documents`, `Images`, `Movies`, `TV`, or `Season XX`).
+pub fn apply_category_folder(base_dir: &Path, file_name: &str) -> Option<PathBuf> {
+    let category = categorize_filename(file_name)?;
+    let last_seg = base_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .trim();
+    if last_seg.eq_ignore_ascii_case(category)
+        || matches!(
+            last_seg.to_ascii_lowercase().as_str(),
+            "videos" | "music" | "archives" | "programs" | "documents" | "images" | "movies" | "tv"
+        )
+        || last_seg.to_ascii_lowercase().starts_with("season ")
+    {
+        return None;
+    }
+    Some(base_dir.join(category))
 }
 
 /// Computes `Movies/<Title> (<Year>)/<file>` or `TV/<Title>/Season <XX>/<file>` under `base_dir`
@@ -3506,5 +3576,28 @@ mod tests {
 
         engine.delete_watch_item(&created.id).unwrap();
         assert!(engine.list_watch_items().unwrap().is_empty());
+    }
+
+    #[test]
+    fn auto_categorize_filename_and_anti_double_nesting_guardrails() {
+        assert_eq!(categorize_filename("demo.mp4"), Some("Videos"));
+        assert_eq!(categorize_filename("track.m4a"), Some("Music"));
+        assert_eq!(categorize_filename("backup.7z"), Some("Archives"));
+        assert_eq!(categorize_filename("app.apk"), Some("Programs"));
+        assert_eq!(categorize_filename("guide.pdf"), Some("Documents"));
+        assert_eq!(categorize_filename("poster.webp"), Some("Images"));
+        assert_eq!(categorize_filename("movie.srt"), None);
+        assert_eq!(categorize_filename("pack.md5"), None);
+        assert_eq!(categorize_filename("data-01.bin"), None);
+        assert_eq!(categorize_filename("ubuntu.torrent"), None);
+
+        let base = Path::new("/downloads");
+        assert_eq!(
+            apply_category_folder(base, "clip.mp4"),
+            Some(PathBuf::from("/downloads/Videos"))
+        );
+        assert_eq!(apply_category_folder(Path::new("/downloads/Videos"), "clip.mp4"), None);
+        assert_eq!(apply_category_folder(Path::new("/downloads/Movies"), "clip.mp4"), None);
+        assert_eq!(apply_category_folder(Path::new("/downloads/Season 01"), "clip.mp4"), None);
     }
 }

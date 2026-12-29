@@ -278,12 +278,12 @@ jobs:
           - **Browser Extension v2.0.0 (Free):** [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) · `DebridRelay-Extension-Edge-Chrome-*.zip` & `DebridRelay-Extension-Firefox-*.zip`
           - **Verification:** `SHA256SUMS.txt`
 
-          ### Highlights in v0.14.5
-          - **Zero-Click Browser Integration v2.0.0:** Native Messaging auto-connect (no token setup, auto-launches DebridRelay when closed), Alt+Click bypass, 1-click magnet handoff, single-screen popup with browser-only download tracking, and working **Pause / Skip** site controls
-          - **Per-Video Floating Downloader & Multi-Quality Picker:** Binds each web `<video>` player to its exact stream across multi-video feeds, remembers minimized logo state across pages, offers 1-click **Video (MP4)**, **Audio Only (MP3)**, and **More qualities** resolution selection, and muxes multi-track HLS video + audio over 8 parallel Rust connections
-          - **Built-In Video & Audio Downloader + Smart Search Bar:** Paste any video URL, magnet URI, `.torrent` link, hoster link, or direct URL directly into **Search** or **Quick Add** — auto-detects the link type and lets you choose resolution (`4K`, `1080p`, `720p`, `480p`) or **Audio Only (MP3 / M4A)** with zero manual setup
-          - **Save Location Prompt, Duplicate Protection & New-File Highlight:** Prompts where to save on every download (including browser downloads, with "Don't ask again"), warns before re-downloading existing files with 1-click **Open Existing File**, highlights newly finished downloads until opened or app close, and matches Subtitles icon styling to other row actions
-          - **Linux AppImageUpdate Support:** Embedded `gh-releases-zsync` update metadata and `.AppImage.zsync` published alongside every AppImage release
+          ### Highlights in v0.14.6
+          - **Native Android Video & Audio Downloader:** Built-in web video & audio quality selection (`4K`, `1440p`, `1080p`, `720p`, `480p`, `Audio Only M4A`) now works natively on Android with parallel Rust stream downloads and lossless on-device MP4 muxing (no extra downloads or setup)
+          - **Batch & Playlist Link Grabber:** Paste a playlist URL or multiple video links (one per line) into **Search** or **Quick Add** — pick individual items with checkboxes and quick filter, choose one resolution or audio format for the whole batch, and optionally group playlists into a clean subfolder
+          - **Auto-Categorize Downloads by File Type:** Optional setting (**Settings → Downloads**) that routes single downloads into `Videos`, `Music`, `Archives`, `Programs`, `Documents`, and `Images` with built-in guardrails (multi-file packs stay intact, manual folders are respected, Save Location pre-fills cleanly, and subtitles stay beside their video)
+          - **Refresh Expired Download Link:** Update the URL on any paused or failed direct download (e.g. expired `403`/`410` links) and resume right from the exact saved byte offset without losing existing progress
+          - **Includes Everything from v0.14.5:** Zero-click Browser Extension v2.0.0 (compact single-screen popup + floating video pill with drag & reset position), smart link auto-detection, duplicate download protection, unopened file highlighting, and Linux `AppImageUpdate` `.zsync` metadata
 
           ### Quick Install
           **Windows (PowerShell):**

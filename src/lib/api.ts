@@ -50,6 +50,7 @@ import type {
   WatchCheckSummary,
   WatchItem,
   YtdlpMediaInfo,
+  PlaylistInfo,
   YtdlpStatus,
 } from "../types";
 
@@ -276,6 +277,8 @@ export const api = {
     invoke<DownloadsSnapshot>("get_downloads_snapshot"),
   pauseDownload: (id: string) => invoke<void>("pause_download", { id }),
   resumeDownload: (id: string) => invoke<void>("resume_download", { id }),
+  updateDownloadUrl: (id: string, newUrl: string, autoResume = true) =>
+    invoke<DownloadTask>("update_download_url", { id, newUrl, autoResume }),
   pauseAllDownloads: () => invoke<number>("pause_all_downloads"),
   resumeAllDownloads: () => invoke<number>("resume_all_downloads"),
   moveDownloadToTop: (id: string) => invoke<void>("move_download_to_top", { id }),
@@ -319,6 +322,8 @@ export const api = {
   getYtdlpStatus: () => invoke<YtdlpStatus>("get_ytdlp_status"),
   installYtdlp: () => invoke<YtdlpStatus>("install_ytdlp"),
   probeMediaUrl: (url: string) => invoke<YtdlpMediaInfo>("probe_media_url", { url }),
+  probePlaylistUrl: (url: string, maxEntries = 100) =>
+    invoke<PlaylistInfo>("probe_playlist_url", { url, maxEntries }),
   enqueueYtdlpDownload: (args: {
     url: string;
     title?: string | null;

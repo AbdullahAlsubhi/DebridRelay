@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useI18n } from "../lib/i18n";
-import { formatBytes } from "../lib/format";
+import { formatBytes, suggestCategoryDir } from "../lib/format";
 import type { DiskSpaceInfo, DownloadTask } from "../types";
 
 export function looksLikeVideoItem(name: string): boolean {
@@ -38,6 +38,8 @@ const QUICK_SUB_LANGS = [
 export interface SaveLocationResult {
   dir: string;
   dontAskFolderAgain: boolean;
+  /** True when the confirmed `dir` is an auto-categorized subfolder of `defaultDir` (so "Don't ask again" keeps root `defaultDir`!). */
+  isAutoCategorizedSubdir?: boolean;
   fetchSubtitles?: boolean;
   rememberSubtitles?: boolean;
   subtitleLanguages?: string[];
@@ -48,6 +50,8 @@ interface SaveLocationModalProps {
   itemName: string;
   sizeHint?: number;
   duplicateTask?: DownloadTask | null;
+  autoCategorize?: boolean;
+  isMultiFile?: boolean;
   defaultDir: string;
   recentDirs: string[];
   isAndroid?: boolean;
@@ -66,6 +70,8 @@ export function SaveLocationModal({
   itemName,
   sizeHint = 0,
   duplicateTask = null,
+  autoCategorize = false,
+  isMultiFile = false,
   defaultDir,
   recentDirs,
   isAndroid = false,
@@ -79,11 +85,19 @@ export function SaveLocationModal({
   onCancel,
 }: SaveLocationModalProps) {
   const { t } = useI18n();
+  const autoCatSuggestion =
+    autoCategorize && !isMultiFile ? suggestCategoryDir(defaultDir, itemName) : null;
   const uniquePaths = Array.from(
-    new Set([defaultDir, ...recentDirs].filter((p) => p && p.trim().length > 0))
+    new Set(
+      [autoCatSuggestion?.dir ?? "", defaultDir, ...recentDirs].filter(
+        (p) => p && p.trim().length > 0
+      )
+    )
   );
 
-  const [selectedDir, setSelectedDir] = useState(uniquePaths[0] || defaultDir);
+  const [selectedDir, setSelectedDir] = useState(
+    autoCatSuggestion?.dir || uniquePaths[0] || defaultDir
+  );
   const [dontAskAgain, setDontAskAgain] = useState(false);
   const [diskInfo, setDiskInfo] = useState<DiskSpaceInfo | null>(null);
 
@@ -98,14 +112,25 @@ export function SaveLocationModal({
 
   useEffect(() => {
     if (open) {
-      const initial = recentDirs[0] || defaultDir;
+      const cat =
+        autoCategorize && !isMultiFile ? suggestCategoryDir(defaultDir, itemName) : null;
+      const initial = cat?.dir || recentDirs[0] || defaultDir;
       setSelectedDir(initial);
       setDontAskAgain(false);
       setWantSubs(defaultAutoSubtitles);
       setRememberSubs(true);
       setSubLangs(defaultSubtitleLanguages.length > 0 ? defaultSubtitleLanguages : ["ar", "en"]);
     }
-  }, [open, recentDirs, defaultDir, defaultAutoSubtitles, defaultSubtitleLanguages]);
+  }, [
+    open,
+    autoCategorize,
+    isMultiFile,
+    itemName,
+    recentDirs,
+    defaultDir,
+    defaultAutoSubtitles,
+    defaultSubtitleLanguages,
+  ]);
 
   useEffect(() => {
     if (!open || !selectedDir.trim()) {
@@ -151,9 +176,14 @@ export function SaveLocationModal({
     e.preventDefault();
     const target = selectedDir.trim() || defaultDir;
     if (!target) return;
+    const isAutoSub = Boolean(
+      autoCatSuggestion &&
+        target.toLowerCase() === autoCatSuggestion.dir.trim().toLowerCase()
+    );
     onConfirm({
       dir: target,
       dontAskFolderAgain: dontAskAgain,
+      isAutoCategorizedSubdir: isAutoSub,
       fetchSubtitles: showSubtitlePrompt ? wantSubs : undefined,
       rememberSubtitles: showSubtitlePrompt ? rememberSubs : undefined,
       subtitleLanguages: showSubtitlePrompt && wantSubs ? subLangs : undefined,
@@ -268,12 +298,21 @@ export function SaveLocationModal({
           ) : (
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label
-                  htmlFor="save-location-input"
-                  className="text-xs font-medium text-slate-300"
-                >
-                  {t("saveLoc.saveToFolder")}
-                </label>
+                <div className="flex items-center gap-2 min-w-0">
+                  <label
+                    htmlFor="save-location-input"
+                    className="text-xs font-medium text-slate-300"
+                  >
+                    {t("saveLoc.saveToFolder")}
+                  </label>
+                  {autoCatSuggestion &&
+                    selectedDir.trim().toLowerCase() ===
+                      autoCatSuggestion.dir.trim().toLowerCase() && (
+                      <span className="rounded-md border border-[#E78A4E]/35 bg-[#E78A4E]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#E78A4E] shrink-0">
+                        {t("saveLoc.autoSorted", { category: autoCatSuggestion.category })}
+                      </span>
+                    )}
+                </div>
                 {diskInfo && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 tabular-nums">
                     <HardDrive className="h-3 w-3 text-cyan-400" />

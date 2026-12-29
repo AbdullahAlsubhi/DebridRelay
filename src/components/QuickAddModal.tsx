@@ -6,8 +6,10 @@ import {
   Film,
   Globe,
   Link2,
+  ListVideo,
   Loader2,
   Magnet,
+  Search,
   Square,
   X,
 } from "lucide-react";
@@ -20,8 +22,12 @@ import {
   sanitizeFolderName,
 } from "../lib/format";
 import { COUNT_FILES, COUNT_ITEMS, formatPlural, useI18n } from "../lib/i18n";
-import { classifySmartInput } from "../lib/smartLink";
-import type { CloudItem, SaveChoice, YtdlpMediaInfo } from "../types";
+import {
+  classifySmartInput,
+  isDedicatedPlaylistUrl,
+  isPlaylistUrl,
+} from "../lib/smartLink";
+import type { CloudItem, PlaylistInfo, SaveChoice, YtdlpMediaInfo } from "../types";
 
 export type QuickAddMode = "magnet" | "torrent_file" | "hoster" | "direct" | "video";
 
@@ -34,12 +40,13 @@ export interface QuickAddPrefill {
 
 interface QuickAddModalProps {
   open: boolean;
+  isAndroid?: boolean;
   prefill?: QuickAddPrefill | null;
   onClose: () => void;
   requestSaveDir: (
     itemName: string,
     sizeHint?: number,
-    opts?: { url?: string }
+    opts?: { url?: string; isMultiFile?: boolean }
   ) => Promise<SaveChoice | null>;
   onCloudAdded: () => void;
   onNeedsFilePick: (item: CloudItem, saveDir: string | null) => void;
@@ -48,6 +55,15 @@ interface QuickAddModalProps {
 }
 
 type AddMode = QuickAddMode;
+
+const BATCH_VIDEO_QUALITIES = [
+  { key: "best", label: "Best (MP4)", ext: "mp4", desktopOnly: false },
+  { key: "1080", label: "1080p HD", ext: "mp4", desktopOnly: false },
+  { key: "720", label: "720p HD", ext: "mp4", desktopOnly: false },
+  { key: "480", label: "480p", ext: "mp4", desktopOnly: false },
+  { key: "audio_mp3", label: "Audio (MP3)", ext: "mp3", desktopOnly: true },
+  { key: "audio_m4a", label: "Audio (M4A)", ext: "m4a", desktopOnly: false },
+] as const;
 
 function formatDurationClock(secs?: number | null): string {
   if (!secs || secs <= 0) return "";
@@ -60,6 +76,7 @@ function formatDurationClock(secs?: number | null): string {
 
 export function QuickAddModal({
   open,
+  isAndroid = false,
   prefill = null,
   onClose,
   requestSaveDir,
@@ -78,22 +95,41 @@ export function QuickAddModal({
   const [busy, setBusy] = useState(false);
   const [uncheckedLinks, setUncheckedLinks] = useState<Set<number>>(new Set());
 
-  // Built-in desktop video-page state
+  // Built-in video-page & playlist state (works on both desktop & Android!)
   const [probingVideo, setProbingVideo] = useState(false);
   const [videoInfo, setVideoInfo] = useState<YtdlpMediaInfo | null>(null);
   const [videoProbeErr, setVideoProbeErr] = useState<string | null>(null);
   const [selectedPresetKey, setSelectedPresetKey] = useState<string>("best");
 
+  // Playlist / batch grabber state
+  const [videoScope, setVideoScope] = useState<"single" | "playlist">("single");
+  const [probingPlaylist, setProbingPlaylist] = useState(false);
+  const [playlistInfo, setPlaylistInfo] = useState<PlaylistInfo | null>(null);
+  const [playlistErr, setPlaylistErr] = useState<string | null>(null);
+  const [uncheckedPlaylistIds, setUncheckedPlaylistIds] = useState<Set<string>>(new Set());
+  const [playlistFilter, setPlaylistFilter] = useState("");
+  const [playlistQualityKey, setPlaylistQualityKey] = useState<string>("best");
+  const [playlistSubfolder, setPlaylistSubfolder] = useState(true);
+
   // Smart auto-detection guards (never fight manual tab switches or double-probe)
   const manualOverrideForInputRef = useRef<string | null>(null);
   const lastAutoProbedUrlRef = useRef<string | null>(null);
+  const lastAutoProbedPlaylistRef = useRef<string | null>(null);
   const appliedPrefillNonceRef = useRef<number | null>(null);
   const probeSeqRef = useRef(0);
+  const playlistSeqRef = useRef(0);
 
   const trimmedSingleUrl = input.trim();
   const detectedSmart = useMemo(() => classifySmartInput(input), [input]);
-  const looksLikeVideoPage =
-    !trimmedSingleUrl.includes("\n") && detectedSmart?.mode === "video";
+  const singleLineUrl = !trimmedSingleUrl.includes("\n") ? trimmedSingleUrl : "";
+  const urlHasPlaylist = Boolean(singleLineUrl && isPlaylistUrl(singleLineUrl));
+  const urlIsDedicatedPlaylist = Boolean(singleLineUrl && isDedicatedPlaylistUrl(singleLineUrl));
+  const looksLikeVideoPage = Boolean(singleLineUrl && detectedSmart?.mode === "video");
+
+  const batchQualityOptions = useMemo(
+    () => BATCH_VIDEO_QUALITIES.filter((q) => !isAndroid || !q.desktopOnly),
+    [isAndroid]
+  );
 
   const handleProbeVideo = useCallback(async (overrideUrl?: string) => {
     const target = (overrideUrl ?? input).trim();
@@ -118,19 +154,51 @@ export function QuickAddModal({
     }
   }, [input]);
 
+  const handleProbePlaylist = useCallback(async (overrideUrl?: string) => {
+    const target = (overrideUrl ?? input).trim();
+    if (!target.startsWith("http://") && !target.startsWith("https://")) return;
+    const seq = ++playlistSeqRef.current;
+    lastAutoProbedPlaylistRef.current = target;
+    setProbingPlaylist(true);
+    setPlaylistErr(null);
+    try {
+      const info = await api.probePlaylistUrl(target, 100);
+      if (playlistSeqRef.current !== seq) return;
+      setPlaylistInfo(info);
+      setUncheckedPlaylistIds(new Set());
+      setPlaylistFilter("");
+    } catch (e) {
+      if (playlistSeqRef.current !== seq) return;
+      setPlaylistInfo(null);
+      setPlaylistErr(String(e));
+    } finally {
+      if (playlistSeqRef.current === seq) {
+        setProbingPlaylist(false);
+      }
+    }
+  }, [input]);
+
   // Apply external prefill (e.g. when a user pastes a link directly into Search)
   useEffect(() => {
     if (!open) {
       probeSeqRef.current++;
+      playlistSeqRef.current++;
       appliedPrefillNonceRef.current = null;
       manualOverrideForInputRef.current = null;
       lastAutoProbedUrlRef.current = null;
+      lastAutoProbedPlaylistRef.current = null;
       setInput("");
       setCustomName("");
       setTorrentFile(null);
       setVideoInfo(null);
       setVideoProbeErr(null);
       setProbingVideo(false);
+      setVideoScope("single");
+      setPlaylistInfo(null);
+      setPlaylistErr(null);
+      setProbingPlaylist(false);
+      setUncheckedPlaylistIds(new Set());
+      setPlaylistFilter("");
       return;
     }
     if (!prefill || appliedPrefillNonceRef.current === prefill.nonce) return;
@@ -138,17 +206,26 @@ export function QuickAddModal({
     const cleanInput = prefill.input.trim();
     const smart = classifySmartInput(cleanInput);
     const nextMode: AddMode = prefill.mode ?? smart?.mode ?? "magnet";
+    const dedicatedPl = !cleanInput.includes("\n") && isDedicatedPlaylistUrl(cleanInput);
     manualOverrideForInputRef.current = null;
     lastAutoProbedUrlRef.current = null;
+    lastAutoProbedPlaylistRef.current = null;
     setInput(cleanInput);
     setMode(nextMode);
     setCustomName("");
     setVideoInfo(null);
     setVideoProbeErr(null);
-    if (nextMode === "video" && prefill.autoProbe !== false && cleanInput) {
-      void handleProbeVideo(cleanInput);
+    setPlaylistInfo(null);
+    setPlaylistErr(null);
+    setVideoScope(dedicatedPl ? "playlist" : "single");
+    if (nextMode === "video" && prefill.autoProbe !== false && cleanInput && !cleanInput.includes("\n")) {
+      if (dedicatedPl) {
+        void handleProbePlaylist(cleanInput);
+      } else {
+        void handleProbeVideo(cleanInput);
+      }
     }
-  }, [open, prefill, handleProbeVideo]);
+  }, [open, prefill, handleProbeVideo, handleProbePlaylist]);
 
   // Auto-switch tab when user pastes/types a recognizable link (unless user manually overrode tab for this exact input)
   useEffect(() => {
@@ -157,6 +234,7 @@ export function QuickAddModal({
     if (!trimmed) {
       manualOverrideForInputRef.current = null;
       lastAutoProbedUrlRef.current = null;
+      lastAutoProbedPlaylistRef.current = null;
       return;
     }
     if (manualOverrideForInputRef.current === trimmed) return;
@@ -169,20 +247,48 @@ export function QuickAddModal({
     if (mode !== "video") return;
     setVideoInfo(null);
     setVideoProbeErr(null);
-  }, [input, mode]);
+    setPlaylistInfo(null);
+    setPlaylistErr(null);
+    if (urlIsDedicatedPlaylist) {
+      setVideoScope("playlist");
+    } else if (!urlHasPlaylist) {
+      setVideoScope("single");
+    }
+  }, [input, mode, urlIsDedicatedPlaylist, urlHasPlaylist]);
 
-  // Auto-fetch video qualities once when in Video URL mode with a valid detected video link
+  // Auto-fetch single video qualities OR playlist items when a single URL is entered in Video URL mode
   useEffect(() => {
     if (!open || mode !== "video") return;
-    if (!looksLikeVideoPage || !trimmedSingleUrl) return;
-    if (lastAutoProbedUrlRef.current === trimmedSingleUrl) return;
-    const timer = setTimeout(() => {
-      if (lastAutoProbedUrlRef.current !== trimmedSingleUrl) {
-        void handleProbeVideo(trimmedSingleUrl);
-      }
-    }, 220);
-    return () => clearTimeout(timer);
-  }, [open, mode, looksLikeVideoPage, trimmedSingleUrl, handleProbeVideo]);
+    if (!looksLikeVideoPage || !singleLineUrl) return;
+    if (videoScope === "playlist" && urlHasPlaylist) {
+      if (lastAutoProbedPlaylistRef.current === singleLineUrl) return;
+      const timer = setTimeout(() => {
+        if (lastAutoProbedPlaylistRef.current !== singleLineUrl) {
+          void handleProbePlaylist(singleLineUrl);
+        }
+      }, 220);
+      return () => clearTimeout(timer);
+    }
+    if (videoScope === "single" && !urlIsDedicatedPlaylist) {
+      if (lastAutoProbedUrlRef.current === singleLineUrl) return;
+      const timer = setTimeout(() => {
+        if (lastAutoProbedUrlRef.current !== singleLineUrl) {
+          void handleProbeVideo(singleLineUrl);
+        }
+      }, 220);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    open,
+    mode,
+    looksLikeVideoPage,
+    singleLineUrl,
+    videoScope,
+    urlHasPlaylist,
+    urlIsDedicatedPlaylist,
+    handleProbeVideo,
+    handleProbePlaylist,
+  ]);
 
   const parsedLinks = useMemo(() => {
     if (mode === "torrent_file") return [];
@@ -204,6 +310,45 @@ export function QuickAddModal({
     () => parsedLinks.filter((_, idx) => !uncheckedLinks.has(idx)),
     [parsedLinks, uncheckedLinks]
   );
+
+  const visiblePlaylistEntries = useMemo(() => {
+    if (!playlistInfo) return [];
+    const q = playlistFilter.trim().toLowerCase();
+    if (!q) return playlistInfo.entries;
+    return playlistInfo.entries.filter(
+      (e) =>
+        e.title.toLowerCase().includes(q) ||
+        (e.uploader || "").toLowerCase().includes(q)
+    );
+  }, [playlistInfo, playlistFilter]);
+
+  const selectedPlaylistEntries = useMemo(() => {
+    if (!playlistInfo) return [];
+    return playlistInfo.entries.filter((e) => !uncheckedPlaylistIds.has(e.id));
+  }, [playlistInfo, uncheckedPlaylistIds]);
+
+  const togglePlaylistEntry = (id: string) => {
+    setUncheckedPlaylistIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleAllPlaylistEntries = () => {
+    if (!playlistInfo) return;
+    const visibleIds = visiblePlaylistEntries.map((e) => e.id);
+    const allChecked = visibleIds.every((id) => !uncheckedPlaylistIds.has(id));
+    setUncheckedPlaylistIds((prev) => {
+      const next = new Set(prev);
+      for (const id of visibleIds) {
+        if (allChecked) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
 
   const toggleLinkIdx = (idx: number) => {
     setUncheckedLinks((prev) => {
@@ -464,33 +609,124 @@ export function QuickAddModal({
           throw new Error(t("toast.failedCount", { count: failed }));
         }
       } else if (mode === "video") {
-        const targetUrl = input.trim();
-        if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
-          throw new Error(t("quickAdd.errDirect"));
+        // Case 1: Multi-line batch of video URLs
+        if (isMultiLink) {
+          const validTargets = selectedLinks.filter(
+            (u) => u.startsWith("http://") || u.startsWith("https://")
+          );
+          if (validTargets.length === 0) throw new Error(t("quickAdd.errDirect"));
+          const qOpt =
+            batchQualityOptions.find((q) => q.key === playlistQualityKey) ??
+            batchQualityOptions[0];
+          const choice = await requestSaveDir(
+            formatPlural(lang, validTargets.length, COUNT_ITEMS),
+            undefined,
+            { isMultiFile: true }
+          );
+          if (choice === null) return;
+          let started = 0;
+          let failed = 0;
+          for (const val of validTargets) {
+            try {
+              await api.enqueueYtdlpDownload({
+                url: val,
+                title: null,
+                formatKey: qOpt.key,
+                ext: qOpt.ext,
+                saveDir: choice.dir,
+                fetchSubtitles: choice.fetchSubtitles,
+              });
+              started++;
+            } catch {
+              failed++;
+            }
+          }
+          if (started > 0) {
+            onNotify(
+              "success",
+              t("filePicker.queued", { files: formatPlural(lang, started, COUNT_FILES) }),
+              failed > 0 ? t("toast.failedCount", { count: failed }) : undefined
+            );
+            onDownloadStarted();
+          } else if (failed > 0) {
+            throw new Error(t("toast.failedCount", { count: failed }));
+          }
+        } else if (videoScope === "playlist" && playlistInfo) {
+          // Case 2: Loaded playlist with checked entries
+          if (selectedPlaylistEntries.length === 0) {
+            throw new Error(t("quickAdd.selectAtLeastOne"));
+          }
+          const qOpt =
+            batchQualityOptions.find((q) => q.key === playlistQualityKey) ??
+            batchQualityOptions[0];
+          const choice = await requestSaveDir(playlistInfo.title, undefined, {
+            isMultiFile: true,
+          });
+          if (choice === null) return;
+          const targetDir = playlistSubfolder
+            ? joinFolderPath(choice.dir, sanitizeFolderName(playlistInfo.title))
+            : choice.dir;
+          let started = 0;
+          let failed = 0;
+          for (const entry of selectedPlaylistEntries) {
+            try {
+              await api.enqueueYtdlpDownload({
+                url: entry.url,
+                title: entry.title,
+                formatKey: qOpt.key,
+                ext: qOpt.ext,
+                saveDir: targetDir,
+                fetchSubtitles: choice.fetchSubtitles,
+              });
+              started++;
+            } catch {
+              failed++;
+            }
+          }
+          if (started > 0) {
+            onNotify(
+              "success",
+              t("filePicker.queued", { files: formatPlural(lang, started, COUNT_FILES) }),
+              failed > 0 ? t("toast.failedCount", { count: failed }) : playlistInfo.title
+            );
+            onDownloadStarted();
+            setPlaylistInfo(null);
+          } else if (failed > 0) {
+            throw new Error(t("toast.failedCount", { count: failed }));
+          }
+        } else {
+          // Case 3: Single video URL
+          const targetUrl = input.trim();
+          if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
+            throw new Error(t("quickAdd.errDirect"));
+          }
+          const preset =
+            videoInfo?.presets.find((p) => p.key === selectedPresetKey) ??
+            videoInfo?.presets[0] ?? {
+              key: "best",
+              ext: "mp4",
+              approx_bytes: null,
+            };
+          const baseTitle = customName.trim() || videoInfo?.title || "Video";
+          const suggestedFile = baseTitle.toLowerCase().endsWith(`.${preset.ext}`)
+            ? baseTitle
+            : `${baseTitle}.${preset.ext}`;
+          const choice = await requestSaveDir(suggestedFile, preset.approx_bytes ?? undefined, {
+            url: videoInfo?.webpage_url || targetUrl,
+          });
+          if (choice === null) return;
+          const task = await api.enqueueYtdlpDownload({
+            url: videoInfo?.webpage_url || targetUrl,
+            title: baseTitle,
+            formatKey: preset.key,
+            ext: preset.ext,
+            saveDir: choice.dir,
+            fetchSubtitles: choice.fetchSubtitles,
+          });
+          onNotify("success", t("toast.multiDownloadStarted"), task.name);
+          onDownloadStarted();
+          setVideoInfo(null);
         }
-        const preset =
-          videoInfo?.presets.find((p) => p.key === selectedPresetKey) ??
-          videoInfo?.presets[0] ?? {
-            key: "best",
-            ext: "mp4",
-            approx_bytes: null,
-          };
-        const baseTitle = customName.trim() || videoInfo?.title || "Video";
-        const choice = await requestSaveDir(baseTitle, preset.approx_bytes ?? undefined, {
-          url: videoInfo?.webpage_url || targetUrl,
-        });
-        if (choice === null) return;
-        const task = await api.enqueueYtdlpDownload({
-          url: videoInfo?.webpage_url || targetUrl,
-          title: baseTitle,
-          formatKey: preset.key,
-          ext: preset.ext,
-          saveDir: choice.dir,
-          fetchSubtitles: choice.fetchSubtitles,
-        });
-        onNotify("success", t("toast.multiDownloadStarted"), task.name);
-        onDownloadStarted();
-        setVideoInfo(null);
       }
 
       setInput("");
@@ -642,104 +878,312 @@ export function QuickAddModal({
               />
               <p className="mt-1 text-[10px] text-slate-500">
                 {mode === "video"
-                  ? "Paste any video link to choose resolution (4K, 1080p, 720p) or MP3/M4A audio."
+                  ? t("quickAdd.videoBatchHint")
                   : t("quickAdd.multiLinksHint")}
               </p>
 
               {mode === "direct" && looksLikeVideoPage && (
                 <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-[#E78A4E]/35 bg-[#E78A4E]/10 px-3 py-2 text-xs">
                   <span className="text-[#EAE0CC]">
-                    Video link detected — choose resolution or audio
+                    {t("quickAdd.videoDetected")}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       setMode("video");
-                      void handleProbeVideo(trimmedSingleUrl);
+                      if (urlIsDedicatedPlaylist) {
+                        setVideoScope("playlist");
+                        void handleProbePlaylist(singleLineUrl);
+                      } else {
+                        void handleProbeVideo(singleLineUrl);
+                      }
                     }}
                     className="rounded-lg bg-[#E78A4E] hover:bg-[#F09B63] px-2.5 py-1 text-[11px] font-semibold text-[#1B1B1E] cursor-pointer shrink-0"
                   >
-                    Choose Quality
+                    {urlIsDedicatedPlaylist ? t("quickAdd.loadPlaylist") : t("quickAdd.chooseQuality")}
                   </button>
                 </div>
               )}
 
-              {mode === "video" && (
-                <div className="mt-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-400">
-                      Built-in video &amp; audio engine ready
-                    </span>
-                    <button
-                      type="button"
-                      disabled={
-                        probingVideo ||
-                        (!trimmedSingleUrl.startsWith("http://") &&
-                          !trimmedSingleUrl.startsWith("https://"))
-                      }
-                      onClick={() => void handleProbeVideo()}
-                      className="db-press inline-flex items-center gap-1.5 rounded-lg border border-[#E78A4E]/40 bg-[#E78A4E]/15 hover:bg-[#E78A4E]/25 px-3 py-1 text-[11px] font-semibold text-[#EAE0CC] disabled:opacity-40 cursor-pointer"
-                    >
-                      {probingVideo && <Loader2 className="h-3 w-3 animate-spin" />}
-                      <span>{probingVideo ? "Fetching…" : "Fetch Qualities"}</span>
-                    </button>
+              {mode === "video" && isMultiLink && (
+                <div className="mt-3 rounded-xl border border-white/[0.1] bg-[#0b0e16] p-3 space-y-2">
+                  <div className="text-[11px] font-semibold text-[#EAE0CC]">
+                    {t("quickAdd.batchQualityLabel")}
                   </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {batchQualityOptions.map((q) => {
+                      const active = playlistQualityKey === q.key;
+                      return (
+                        <button
+                          key={q.key}
+                          type="button"
+                          onClick={() => setPlaylistQualityKey(q.key)}
+                          className={`rounded-lg border px-2 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                            active
+                              ? "border-[#E78A4E] bg-[#E78A4E]/18 text-[#EAE0CC]"
+                              : "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+                          }`}
+                        >
+                          {q.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-                  {videoProbeErr && (
-                    <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200 break-words">
-                      {videoProbeErr}
+              {mode === "video" && !isMultiLink && (
+                <div className="mt-3 space-y-2.5">
+                  {/* Single Video vs Full Playlist switcher when URL includes a playlist */}
+                  {urlHasPlaylist && !urlIsDedicatedPlaylist && (
+                    <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#0b0e16] p-0.5 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoScope("single");
+                          if (!videoInfo && singleLineUrl) void handleProbeVideo(singleLineUrl);
+                        }}
+                        className={`rounded-md px-2.5 py-1 font-semibold cursor-pointer transition-colors ${
+                          videoScope === "single"
+                            ? "bg-[#E78A4E] text-[#1B1B1E]"
+                            : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        {t("quickAdd.singleVideo")}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVideoScope("playlist");
+                          if (!playlistInfo && singleLineUrl) void handleProbePlaylist(singleLineUrl);
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-semibold cursor-pointer transition-colors ${
+                          videoScope === "playlist"
+                            ? "bg-[#E78A4E] text-[#1B1B1E]"
+                            : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        <ListVideo className="h-3 w-3" />
+                        <span>{t("quickAdd.fullPlaylist")}</span>
+                      </button>
                     </div>
                   )}
 
-                  {videoInfo && (
-                    <div className="rounded-xl border border-white/[0.1] bg-[#0b0e16] p-3 space-y-2.5">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {videoInfo.thumbnail && (
-                          <img
-                            src={videoInfo.thumbnail}
-                            alt=""
-                            className="h-14 w-24 rounded-lg object-cover shrink-0 bg-black/40"
-                          />
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div dir="auto" className="text-xs font-semibold text-white line-clamp-2">
-                            {videoInfo.title}
-                          </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
-                            {videoInfo.uploader && <span>{videoInfo.uploader}</span>}
-                            {videoInfo.duration_seconds && (
-                              <span dir="ltr">· {formatDurationClock(videoInfo.duration_seconds)}</span>
-                            )}
-                            {videoInfo.extractor && <span>· {videoInfo.extractor}</span>}
-                          </div>
-                        </div>
+                  {videoScope === "playlist" ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-400">
+                          {t("quickAdd.playlistReady")}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={
+                            probingPlaylist ||
+                            (!singleLineUrl.startsWith("http://") &&
+                              !singleLineUrl.startsWith("https://"))
+                          }
+                          onClick={() => void handleProbePlaylist()}
+                          className="db-press inline-flex items-center gap-1.5 rounded-lg border border-[#E78A4E]/40 bg-[#E78A4E]/15 hover:bg-[#E78A4E]/25 px-3 py-1 text-[11px] font-semibold text-[#EAE0CC] disabled:opacity-40 cursor-pointer"
+                        >
+                          {probingPlaylist && <Loader2 className="h-3 w-3 animate-spin" />}
+                          <span>
+                            {probingPlaylist ? t("quickAdd.loadingPlaylist") : t("quickAdd.loadPlaylist")}
+                          </span>
+                        </button>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {videoInfo.presets.map((preset) => {
-                          const active = selectedPresetKey === preset.key;
-                          return (
-                            <button
-                              key={preset.key}
-                              type="button"
-                              onClick={() => setSelectedPresetKey(preset.key)}
-                              className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
-                                active
-                                  ? "border-[#E78A4E] bg-[#E78A4E]/18 text-[#EAE0CC]"
-                                  : "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
-                              }`}
-                            >
-                              <span className="truncate">{preset.label}</span>
-                              {preset.approx_bytes ? (
-                                <span dir="ltr" className="text-[10px] text-slate-400 shrink-0 tabular-nums">
-                                  ~{formatBytes(preset.approx_bytes)}
-                                </span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
+                      {playlistErr && (
+                        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200 break-words">
+                          {playlistErr}
+                        </div>
+                      )}
+
+                      {playlistInfo && (
+                        <div className="rounded-xl border border-white/[0.1] bg-[#0b0e16] overflow-hidden">
+                          <div className="p-3 border-b border-white/[0.07] space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <div dir="auto" className="text-xs font-semibold text-white truncate">
+                                  {playlistInfo.title}
+                                </div>
+                                <div className="text-[10.5px] text-slate-400 tabular-nums">
+                                  {t("quickAdd.detectedLinks", {
+                                    selected: selectedPlaylistEntries.length,
+                                    total: playlistInfo.entries.length,
+                                  })}
+                                  {playlistInfo.uploader ? ` · ${playlistInfo.uploader}` : ""}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={toggleAllPlaylistEntries}
+                                className="text-[11px] font-medium text-[#E78A4E] hover:text-[#F09B63] cursor-pointer shrink-0"
+                              >
+                                {visiblePlaylistEntries.every((e) => !uncheckedPlaylistIds.has(e.id))
+                                  ? t("common.deselectAll")
+                                  : t("common.selectAll")}
+                              </button>
+                            </div>
+
+                            {/* Shared quality picker for all checked playlist entries */}
+                            <div className="grid grid-cols-3 gap-1">
+                              {batchQualityOptions.map((q) => {
+                                const active = playlistQualityKey === q.key;
+                                return (
+                                  <button
+                                    key={q.key}
+                                    type="button"
+                                    onClick={() => setPlaylistQualityKey(q.key)}
+                                    className={`rounded-md border px-2 py-1 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                                      active
+                                        ? "border-[#E78A4E] bg-[#E78A4E]/18 text-[#EAE0CC]"
+                                        : "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+                                    }`}
+                                  >
+                                    {q.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {playlistInfo.entries.length > 6 && (
+                              <div className="relative">
+                                <Search className="h-3 w-3 text-slate-500 absolute start-2.5 top-1/2 -translate-y-1/2" />
+                                <input
+                                  type="text"
+                                  value={playlistFilter}
+                                  onChange={(e) => setPlaylistFilter(e.target.value)}
+                                  placeholder={t("quickAdd.filterPlaylist")}
+                                  className="w-full rounded-lg border border-white/[0.08] bg-[#111622] ps-7 pe-2.5 py-1 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-[#E78A4E] focus:outline-none"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="max-h-44 overflow-y-auto divide-y divide-white/[0.04]">
+                            {visiblePlaylistEntries.map((entry, idx) => {
+                              const checked = !uncheckedPlaylistIds.has(entry.id);
+                              return (
+                                <button
+                                  key={`${entry.id}:${idx}`}
+                                  type="button"
+                                  onClick={() => togglePlaylistEntry(entry.id)}
+                                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-start text-[11px] transition-colors cursor-pointer ${
+                                    checked
+                                      ? "text-slate-200 hover:bg-white/[0.04]"
+                                      : "text-slate-500 line-through hover:bg-white/[0.03]"
+                                  }`}
+                                >
+                                  {checked ? (
+                                    <CheckSquare className="h-3.5 w-3.5 text-[#E78A4E] shrink-0" />
+                                  ) : (
+                                    <Square className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                                  )}
+                                  <span dir="auto" className="flex-1 truncate" title={entry.title}>
+                                    {entry.title}
+                                  </span>
+                                  {entry.duration_seconds ? (
+                                    <span dir="ltr" className="text-[10px] text-slate-500 shrink-0 tabular-nums">
+                                      {formatDurationClock(entry.duration_seconds)}
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="px-3 py-2 border-t border-white/[0.06] bg-white/[0.02]">
+                            <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={playlistSubfolder}
+                                onChange={(e) => setPlaylistSubfolder(e.target.checked)}
+                                className="accent-[#E78A4E]"
+                              />
+                              <span>{t("quickAdd.playlistSubfolder")}</span>
+                            </label>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-slate-400">
+                          {t("quickAdd.videoEngineReady")}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={
+                            probingVideo ||
+                            (!singleLineUrl.startsWith("http://") &&
+                              !singleLineUrl.startsWith("https://"))
+                          }
+                          onClick={() => void handleProbeVideo()}
+                          className="db-press inline-flex items-center gap-1.5 rounded-lg border border-[#E78A4E]/40 bg-[#E78A4E]/15 hover:bg-[#E78A4E]/25 px-3 py-1 text-[11px] font-semibold text-[#EAE0CC] disabled:opacity-40 cursor-pointer"
+                        >
+                          {probingVideo && <Loader2 className="h-3 w-3 animate-spin" />}
+                          <span>{probingVideo ? t("quickAdd.fetchingQualities") : t("quickAdd.fetchQualities")}</span>
+                        </button>
                       </div>
-                    </div>
+
+                      {videoProbeErr && (
+                        <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200 break-words">
+                          {videoProbeErr}
+                        </div>
+                      )}
+
+                      {videoInfo && (
+                        <div className="rounded-xl border border-white/[0.1] bg-[#0b0e16] p-3 space-y-2.5">
+                          <div className="flex items-center gap-3 min-w-0">
+                            {videoInfo.thumbnail && (
+                              <img
+                                src={videoInfo.thumbnail}
+                                alt=""
+                                className="h-14 w-24 rounded-lg object-cover shrink-0 bg-black/40"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div dir="auto" className="text-xs font-semibold text-white line-clamp-2">
+                                {videoInfo.title}
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[10.5px] text-slate-400">
+                                {videoInfo.uploader && <span>{videoInfo.uploader}</span>}
+                                {videoInfo.duration_seconds && (
+                                  <span dir="ltr">· {formatDurationClock(videoInfo.duration_seconds)}</span>
+                                )}
+                                {videoInfo.extractor && <span>· {videoInfo.extractor}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {videoInfo.presets.map((preset) => {
+                              const active = selectedPresetKey === preset.key;
+                              return (
+                                <button
+                                  key={preset.key}
+                                  type="button"
+                                  onClick={() => setSelectedPresetKey(preset.key)}
+                                  className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                                    active
+                                      ? "border-[#E78A4E] bg-[#E78A4E]/18 text-[#EAE0CC]"
+                                      : "border-white/[0.08] bg-white/[0.03] text-slate-300 hover:bg-white/[0.07]"
+                                  }`}
+                                >
+                                  <span className="truncate">{preset.label}</span>
+                                  {preset.approx_bytes ? (
+                                    <span dir="ltr" className="text-[10px] text-slate-400 shrink-0 tabular-nums">
+                                      ~{formatBytes(preset.approx_bytes)}
+                                    </span>
+                                  ) : null}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -794,7 +1238,7 @@ export function QuickAddModal({
             </div>
           )}
 
-          {(mode === "magnet" || mode === "direct" || mode === "video") && !isMultiLink && (
+          {(mode === "magnet" || mode === "direct" || (mode === "video" && videoScope !== "playlist")) && !isMultiLink && (
             <div>
               <label className="block text-xs font-medium text-slate-400 mb-1">
                 {t("quickAdd.customName")}
@@ -847,16 +1291,22 @@ export function QuickAddModal({
               disabled={
                 busy ||
                 (isMultiLink && selectedLinks.length === 0) ||
-                (mode === "video" && !trimmedSingleUrl)
+                (mode === "video" && !trimmedSingleUrl) ||
+                (mode === "video" &&
+                  !isMultiLink &&
+                  videoScope === "playlist" &&
+                  (!playlistInfo || selectedPlaylistEntries.length === 0))
               }
               className="db-press inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 cursor-pointer"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>
                 {isMultiLink
-                  ? mode === "direct" || autoDownload
+                  ? mode === "direct" || mode === "video" || autoDownload
                     ? t("quickAdd.startSelected", { count: selectedLinks.length })
                     : t("quickAdd.sendSelected", { count: selectedLinks.length })
+                  : mode === "video" && videoScope === "playlist" && playlistInfo
+                  ? t("quickAdd.startSelected", { count: selectedPlaylistEntries.length })
                   : mode === "direct" || mode === "video"
                   ? t("quickAdd.startDownload")
                   : t("quickAdd.sendToDebrid")}

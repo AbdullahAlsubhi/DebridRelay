@@ -492,6 +492,19 @@ pub async fn resume_download(engine: State<'_, AppEngine>, id: String) -> CmdRes
 }
 
 #[tauri::command]
+pub async fn update_download_url(
+    engine: State<'_, AppEngine>,
+    id: String,
+    new_url: String,
+    auto_resume: Option<bool>,
+) -> CmdResult<DownloadTask> {
+    engine
+        .update_download_url(&id, new_url, auto_resume.unwrap_or(true))
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
 pub async fn pause_all_downloads(engine: State<'_, AppEngine>) -> CmdResult<usize> {
     engine.pause_all_downloads().await.map_err(err_str)
 }
@@ -663,6 +676,18 @@ pub async fn probe_media_url(
     url: String,
 ) -> CmdResult<debrid_core::downloader::ytdlp::YtdlpMediaInfo> {
     engine.probe_media_url(&url).await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn probe_playlist_url(
+    engine: State<'_, AppEngine>,
+    url: String,
+    max_entries: Option<usize>,
+) -> CmdResult<debrid_core::downloader::ytdlp::PlaylistInfo> {
+    engine
+        .probe_playlist_url(&url, max_entries)
+        .await
+        .map_err(err_str)
 }
 
 #[tauri::command]

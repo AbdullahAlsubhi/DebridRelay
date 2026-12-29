@@ -102,6 +102,9 @@ mod imp {
         debrid_core::search::qbit_plugin::register_embedded_python_runner(
             std::sync::Arc::new(AndroidEmbeddedPythonRunner),
         );
+        debrid_core::downloader::ytdlp::register_embedded_media_runner(
+            std::sync::Arc::new(AndroidEmbeddedMediaRunner),
+        );
     }
 
     fn load_app_class(
@@ -574,6 +577,142 @@ mod imp {
             category: &str,
         ) -> Result<String, String> {
             run_python_plugin_search(&plugin_path.to_string_lossy(), query, category)
+        }
+    }
+
+    pub fn is_media_engine_available() -> bool {
+        with_bridge(|env, cls, ctx| {
+            env.call_static_method(
+                cls,
+                "isMediaEngineAvailable",
+                "(Landroid/content/Context;)Z",
+                &[JValue::Object(ctx)],
+            )
+            .and_then(|v| v.z())
+            .map_err(|e| format!("isMediaEngineAvailable: {e}"))
+        })
+        .unwrap_or(false)
+    }
+
+    pub fn probe_media_url(url: &str) -> Result<String, String> {
+        with_bridge(|env, cls, ctx| {
+            let jurl = env.new_string(url).map_err(|e| format!("new_string: {e}"))?;
+            let out = env
+                .call_static_method(
+                    cls,
+                    "probeMediaUrl",
+                    "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                    &[JValue::Object(ctx), JValue::Object(&jurl)],
+                )
+                .and_then(|v| v.l())
+                .map_err(|e| format!("probeMediaUrl: {e}"))?;
+            jstring_to_option(env, out).ok_or_else(|| "Empty media probe response".into())
+        })
+    }
+
+    pub fn probe_playlist_url(url: &str, max_entries: usize) -> Result<String, String> {
+        with_bridge(|env, cls, ctx| {
+            let jurl = env.new_string(url).map_err(|e| format!("new_string: {e}"))?;
+            let out = env
+                .call_static_method(
+                    cls,
+                    "probePlaylistUrl",
+                    "(Landroid/content/Context;Ljava/lang/String;I)Ljava/lang/String;",
+                    &[
+                        JValue::Object(ctx),
+                        JValue::Object(&jurl),
+                        JValue::Int(max_entries as i32),
+                    ],
+                )
+                .and_then(|v| v.l())
+                .map_err(|e| format!("probePlaylistUrl: {e}"))?;
+            jstring_to_option(env, out).ok_or_else(|| "Empty playlist probe response".into())
+        })
+    }
+
+    pub fn resolve_media_stream(url: &str, format_key: &str) -> Result<String, String> {
+        with_bridge(|env, cls, ctx| {
+            let jurl = env.new_string(url).map_err(|e| format!("new_string: {e}"))?;
+            let jfmt = env
+                .new_string(format_key)
+                .map_err(|e| format!("new_string: {e}"))?;
+            let out = env
+                .call_static_method(
+                    cls,
+                    "resolveMediaStream",
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                    &[
+                        JValue::Object(ctx),
+                        JValue::Object(&jurl),
+                        JValue::Object(&jfmt),
+                    ],
+                )
+                .and_then(|v| v.l())
+                .map_err(|e| format!("resolveMediaStream: {e}"))?;
+            jstring_to_option(env, out).ok_or_else(|| "Empty resolve response".into())
+        })
+    }
+
+    pub fn mux_mp4(video_path: &str, audio_path: &str, output_path: &str) -> Result<(), String> {
+        with_bridge(|env, cls, ctx| {
+            let jv = env
+                .new_string(video_path)
+                .map_err(|e| format!("new_string: {e}"))?;
+            let ja = env
+                .new_string(audio_path)
+                .map_err(|e| format!("new_string: {e}"))?;
+            let jo = env
+                .new_string(output_path)
+                .map_err(|e| format!("new_string: {e}"))?;
+            let out = env
+                .call_static_method(
+                    cls,
+                    "muxMp4",
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                    &[
+                        JValue::Object(ctx),
+                        JValue::Object(&jv),
+                        JValue::Object(&ja),
+                        JValue::Object(&jo),
+                    ],
+                )
+                .and_then(|v| v.l())
+                .map_err(|e| format!("muxMp4: {e}"))?;
+            if let Some(msg) = jstring_to_option(env, out) {
+                if !msg.is_empty() {
+                    return Err(msg);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    struct AndroidEmbeddedMediaRunner;
+
+    impl debrid_core::downloader::ytdlp::EmbeddedMediaRunner for AndroidEmbeddedMediaRunner {
+        fn is_available(&self) -> bool {
+            is_media_engine_available()
+        }
+
+        fn probe_media(&self, url: &str) -> Result<String, String> {
+            probe_media_url(url)
+        }
+
+        fn probe_playlist(&self, url: &str, max_entries: usize) -> Result<String, String> {
+            probe_playlist_url(url, max_entries)
+        }
+
+        fn resolve_stream(&self, url: &str, format_key: &str) -> Result<String, String> {
+            resolve_media_stream(url, format_key)
+        }
+
+        fn mux_mp4(
+            &self,
+            video_path: &str,
+            audio_path: &str,
+            output_path: &str,
+        ) -> Result<(), String> {
+            mux_mp4(video_path, audio_path, output_path)
         }
     }
 

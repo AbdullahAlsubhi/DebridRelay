@@ -747,6 +747,10 @@ pub struct AppSettings {
     /// Optional auto-sorting into `Movies/Title (Year)/` or `TV/Show/Season XX/` (OFF by default).
     #[serde(default)]
     pub organize_media_folders: bool,
+    /// Optional auto-categorization of single-file downloads into `Videos`, `Music`, `Archives`,
+    /// `Programs`, `Documents`, and `Images` subfolders (OFF by default; multi-file packs stay intact).
+    #[serde(default)]
+    pub auto_categorize_downloads: bool,
     /// Optional media server rescan on video finish: "", "plex", "jellyfin", or "emby".
     #[serde(default)]
     pub media_server_kind: String,
@@ -870,6 +874,7 @@ impl Default for AppSettings {
             extract_use_hatchzip: !cfg!(target_os = "android"),
             hatchzip_path: String::new(),
             organize_media_folders: false,
+            auto_categorize_downloads: false,
             media_server_kind: String::new(),
             media_server_url: String::new(),
             media_server_token: String::new(),

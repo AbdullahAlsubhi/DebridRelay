@@ -1546,6 +1546,12 @@ export const SettingsView = memo(function SettingsView({
                   onChange={(v) => setDraft({ ...draft, create_pack_subfolder: v })}
                 />
                 <ToggleRow
+                  label={t("settings.autoCategorize")}
+                  hint={t("settings.autoCategorizeHint")}
+                  checked={draft.auto_categorize_downloads ?? false}
+                  onChange={(v) => setDraft({ ...draft, auto_categorize_downloads: v })}
+                />
+                <ToggleRow
                   label={t("settings.autoResumeReconnect")}
                   checked={draft.auto_resume_on_reconnect ?? true}
                   onChange={(v) => setDraft({ ...draft, auto_resume_on_reconnect: v })}

@@ -4,6 +4,7 @@ export interface SmartLinkMatch {
   mode: SmartAddMode;
   value: string;
   isTorrentUrl: boolean;
+  isPlaylist: boolean;
   count: number;
   kindLabel: string;
 }
@@ -63,8 +64,9 @@ function isVideoPageUrl(parsed: URL): boolean {
   }
   if (hostMatches(host, "youtube.com")) {
     return (
-      /^\/(watch|shorts\/|live\/|embed\/|v\/)/i.test(path) ||
-      parsed.searchParams.has("v")
+      /^\/(watch|playlist|shorts\/|live\/|embed\/|v\/)/i.test(path) ||
+      parsed.searchParams.has("v") ||
+      parsed.searchParams.has("list")
     );
   }
   if (hostMatches(host, "x.com") || hostMatches(host, "twitter.com")) {
@@ -104,9 +106,59 @@ function isVideoPageUrl(parsed: URL): boolean {
   return false;
 }
 
+/** Returns true if a single URL explicitly points to a multi-video playlist (or watch URL with a playlist `list=` parameter). */
+export function isPlaylistUrl(raw: string): boolean {
+  const trimmed = (raw || "").trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const path = parsed.pathname.toLowerCase();
+    if (hostMatches(host, "youtube.com") || hostMatches(host, "youtu.be")) {
+      if (path.startsWith("/playlist")) return parsed.searchParams.has("list");
+      const list = parsed.searchParams.get("list") || "";
+      // Exclude auto-generated infinite YouTube Radio mixes (RD...) unless on /playlist
+      return list.length >= 2 && !/^RD/i.test(list);
+    }
+    if (hostMatches(host, "soundcloud.com")) {
+      return /\/sets\//i.test(path);
+    }
+    if (hostMatches(host, "bandcamp.com")) {
+      return /\/album\//i.test(path);
+    }
+    if (hostMatches(host, "vimeo.com")) {
+      return /^\/(showcase|album|channels)\//i.test(path);
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+/** Returns true if a URL is strictly a playlist container (e.g. `/playlist?list=...`) rather than a single video with `&list=`. */
+export function isDedicatedPlaylistUrl(raw: string): boolean {
+  const trimmed = (raw || "").trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const path = parsed.pathname.toLowerCase();
+    if (hostMatches(host, "youtube.com")) {
+      return path.startsWith("/playlist") && parsed.searchParams.has("list");
+    }
+    if (hostMatches(host, "soundcloud.com")) return /\/sets\//i.test(path);
+    if (hostMatches(host, "bandcamp.com")) return /\/album\//i.test(path);
+    if (hostMatches(host, "vimeo.com")) return /^\/(showcase|album|channels)\//i.test(path);
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 function classifySingleLine(line: string): {
   mode: SmartAddMode;
   isTorrentUrl: boolean;
+  isPlaylist: boolean;
   kindLabel: string;
 } | null {
   const trimmed = line.trim();
@@ -116,12 +168,12 @@ function classifySingleLine(line: string): {
 
   // 1. Magnet URI
   if (/^magnet:\?/i.test(trimmed)) {
-    return { mode: "magnet", isTorrentUrl: false, kindLabel: "Magnet" };
+    return { mode: "magnet", isTorrentUrl: false, isPlaylist: false, kindLabel: "Magnet" };
   }
 
   // 2. Bare BitTorrent InfoHash (40-char SHA1 hex or 32-char Base32 with digits)
   if (/^[a-fA-F0-9]{40}$/.test(trimmed) || /^(?=.*[2-7])[A-Za-z2-7]{32}$/.test(trimmed)) {
-    return { mode: "magnet", isTorrentUrl: false, kindLabel: "Magnet" };
+    return { mode: "magnet", isTorrentUrl: false, isPlaylist: false, kindLabel: "Magnet" };
   }
 
   // 3. HTTP / HTTPS URLs only (plain text queries never match)
@@ -144,25 +196,31 @@ function classifySingleLine(line: string): {
   // 4. Remote .torrent URL -> handled by Rust's add_magnet_or_torrent_url in Magnet mode
   const pathLower = parsed.pathname.toLowerCase();
   if (pathLower.endsWith(".torrent")) {
-    return { mode: "magnet", isTorrentUrl: true, kindLabel: "Torrent" };
+    return { mode: "magnet", isTorrentUrl: true, isPlaylist: false, kindLabel: "Torrent" };
   }
 
   // 5. Known Debrid Hoster URLs
   if (KNOWN_DEBRID_HOSTERS.some((d) => hostMatches(host, d))) {
-    return { mode: "hoster", isTorrentUrl: false, kindLabel: "Hoster" };
+    return { mode: "hoster", isTorrentUrl: false, isPlaylist: false, kindLabel: "Hoster" };
   }
 
-  // 6. Supported Video / Audio Page URLs
+  // 6. Supported Video / Audio / Playlist Page URLs
   if (isVideoPageUrl(parsed)) {
-    return { mode: "video", isTorrentUrl: false, kindLabel: "Video" };
+    const dedicatedPl = isDedicatedPlaylistUrl(trimmed);
+    return {
+      mode: "video",
+      isTorrentUrl: false,
+      isPlaylist: dedicatedPl,
+      kindLabel: dedicatedPl ? "Playlist" : "Video",
+    };
   }
 
   // 7. Any other valid HTTP/HTTPS URL -> Direct Download
-  return { mode: "direct", isTorrentUrl: false, kindLabel: "Direct URL" };
+  return { mode: "direct", isTorrentUrl: false, isPlaylist: false, kindLabel: "Direct URL" };
 }
 
 /**
- * Classifies pasted or typed input as a downloadable link (Video, Magnet, Torrent URL,
+ * Classifies pasted or typed input as a downloadable link (Video, Playlist, Magnet, Torrent URL,
  * Debrid Hoster, or Direct URL), or returns `null` for ordinary search text.
  * Supports single links and multi-line link batches (every non-empty line must be a link).
  */
@@ -183,17 +241,22 @@ export function classifySmartInput(raw: string | null | undefined): SmartLinkMat
   }
 
   const first = classified[0]!;
-  // Multi-line video links are not batch-probed individually; keep single video as "video",
-  // and fall back multi-line mixed URLs to the first link's mode (or "direct" if multiple video URLs).
+  // Multi-line video links stay in "video" mode so the Batch Video Grabber handles them!
+  const allVideo = classified.every((c) => c!.mode === "video");
   const mode: SmartAddMode =
-    lines.length > 1 && first.mode === "video" ? "direct" : first.mode;
+    lines.length > 1 && first.mode === "video" && !allVideo ? "direct" : first.mode;
 
   return {
     mode,
     value: lines.join("\n"),
     isTorrentUrl: first.isTorrentUrl,
+    isPlaylist: lines.length === 1 && first.isPlaylist,
     count: lines.length,
     kindLabel:
-      lines.length > 1 && first.mode === "video" ? "Direct URL" : first.kindLabel,
+      lines.length > 1 && allVideo
+        ? "Video Batch"
+        : lines.length > 1 && first.mode === "video"
+        ? "Direct URL"
+        : first.kindLabel,
   };
 }

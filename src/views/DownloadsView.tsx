@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronUp,
   ClipboardCopy,
+  ClipboardPaste,
   Clock,
   Download,
   ExternalLink,
@@ -22,6 +23,7 @@ import {
   Info,
   Layers,
   LayoutList,
+  Link2,
   List,
   ListOrdered,
   Loader2,
@@ -468,6 +470,9 @@ export const DownloadsView = memo(function DownloadsView({
     : "space-y-2.5";
   const [deleteTarget, setDeleteTarget] = useState<DownloadTask | null>(null);
   const [pauseWarnTarget, setPauseWarnTarget] = useState<DownloadTask | null>(null);
+  const [refreshLinkTarget, setRefreshLinkTarget] = useState<DownloadTask | null>(null);
+  const [refreshUrlInput, setRefreshUrlInput] = useState("");
+  const [refreshBusy, setRefreshBusy] = useState(false);
   const [detailsTaskId, setDetailsTaskId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -1323,6 +1328,10 @@ export const DownloadsView = memo(function DownloadsView({
           }
         }}
         onResume={() => wrap(() => api.resumeDownload(task.id), t("toast.resumeFailed"))}
+        onRefreshLink={() => {
+          setRefreshLinkTarget(task);
+          setRefreshUrlInput("");
+        }}
         onMoveToTop={() =>
           wrap(async () => {
             await api.moveDownloadToTop(task.id);
@@ -1820,6 +1829,10 @@ export const DownloadsView = memo(function DownloadsView({
                       }
                     }}
                     onResume={() => wrap(() => api.resumeDownload(task.id), t("toast.resumeFailed"))}
+        onRefreshLink={() => {
+          setRefreshLinkTarget(task);
+          setRefreshUrlInput("");
+        }}
                     onMoveToTop={() =>
                       wrap(async () => {
                         await api.moveDownloadToTop(task.id);
@@ -2089,6 +2102,147 @@ export const DownloadsView = memo(function DownloadsView({
           wrap(() => api.pauseDownload(tItem.id), t("toast.pauseFailed"));
         }}
       />
+
+      {refreshLinkTarget && (
+        <div
+          className="db-backdrop-enter fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 md:backdrop-blur-sm p-2 sm:p-4"
+          onClick={() => {
+            if (!refreshBusy) setRefreshLinkTarget(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("downloads.refreshLinkTitle")}
+            onClick={(e) => e.stopPropagation()}
+            className="db-modal-enter w-full max-w-md rounded-2xl border border-white/[0.12] bg-[#111622] shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-white/[0.08]">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Link2 className="h-4 w-4 text-[#E78A4E] shrink-0" />
+                  <span>{t("downloads.refreshLinkTitle")}</span>
+                </h2>
+                <p dir="auto" className="text-xs text-slate-400 truncate mt-0.5" title={refreshLinkTarget.name}>
+                  {refreshLinkTarget.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!refreshBusy) setRefreshLinkTarget(null);
+                }}
+                className="rounded-lg p-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const url = refreshUrlInput.trim();
+                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                  onNotify("error", t("toast.actionFailed"), t("quickAdd.errDirect"));
+                  return;
+                }
+                setRefreshBusy(true);
+                try {
+                  await api.updateDownloadUrl(refreshLinkTarget.id, url, true);
+                  onNotify(
+                    "success",
+                    t("toast.linkUpdated"),
+                    refreshLinkTarget.name
+                  );
+                  setRefreshLinkTarget(null);
+                  setRefreshUrlInput("");
+                } catch (err) {
+                  onNotify("error", t("toast.actionFailed"), String(err));
+                } finally {
+                  setRefreshBusy(false);
+                }
+              }}
+              className="p-5 space-y-4"
+            >
+              {refreshLinkTarget.downloaded_bytes > 0 && (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200">
+                  {t("downloads.refreshLinkPreserved", {
+                    downloaded: formatBytes(refreshLinkTarget.downloaded_bytes),
+                    total:
+                      refreshLinkTarget.total_bytes > 0
+                        ? formatBytes(refreshLinkTarget.total_bytes)
+                        : "?",
+                  })}
+                </div>
+              )}
+
+              {refreshLinkTarget.error && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-[11px] text-rose-200 break-words">
+                  {refreshLinkTarget.error}
+                </div>
+              )}
+
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="text-xs font-medium text-slate-300">
+                    {t("downloads.refreshLinkLabel")}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        let txt = await api.readClipboardText(true);
+                        if (!txt && navigator.clipboard?.readText) {
+                          txt = await navigator.clipboard.readText();
+                        }
+                        if (txt?.trim()) setRefreshUrlInput(txt.trim());
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-indigo-500/35 bg-indigo-500/15 px-2.5 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-indigo-500/25 cursor-pointer"
+                  >
+                    <ClipboardPaste className="h-3 w-3" />
+                    <span>{t("common.paste")}</span>
+                  </button>
+                </div>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={refreshUrlInput}
+                  onChange={(e) => setRefreshUrlInput(e.target.value)}
+                  placeholder="https://..."
+                  autoFocus
+                  className="w-full rounded-xl border border-white/[0.1] bg-[#0b0e16] px-3 py-2.5 text-xs font-mono text-white placeholder:text-slate-500 focus:border-[#E78A4E] focus:outline-none"
+                />
+                <p className="mt-1.5 text-[10.5px] text-slate-500">
+                  {t("downloads.refreshLinkHint")}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!refreshBusy) setRefreshLinkTarget(null);
+                  }}
+                  className="rounded-lg border border-white/[0.08] px-4 py-2 text-xs font-medium text-slate-300 hover:bg-white/[0.05] cursor-pointer"
+                >
+                  {t("common.cancel")}
+                </button>
+                <button
+                  type="submit"
+                  disabled={refreshBusy || !refreshUrlInput.trim()}
+                  className="db-press inline-flex items-center gap-1.5 rounded-lg bg-[#E78A4E] hover:bg-[#F09B63] px-4 py-2 text-xs font-semibold text-[#1B1B1E] disabled:opacity-50 cursor-pointer"
+                >
+                  {refreshBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{t("downloads.refreshLinkSubmit")}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 });
@@ -2122,6 +2276,7 @@ interface DownloadCardProps {
   onOpenSubs: () => void;
   onPause: () => void;
   onResume: () => void;
+  onRefreshLink: () => void;
   onMoveToTop: () => void;
   onRemoveList: () => void;
   onDeleteFromDevice: () => void;
@@ -2158,6 +2313,7 @@ const DownloadCard = memo(function DownloadCard({
   onOpenSubs,
   onPause,
   onResume,
+  onRefreshLink,
   onMoveToTop,
   onRemoveList,
   onDeleteFromDevice,
@@ -2452,18 +2608,37 @@ const DownloadCard = memo(function DownloadCard({
           {(task.status === "paused" ||
             task.status === "failed" ||
             task.status === "cancelled") && (
-            <button
-              type="button"
-              onClick={onResume}
-              title={t("downloads.resumeTitle")}
-              className="rounded p-1 text-emerald-300 hover:bg-emerald-500/15 cursor-pointer"
-            >
-              {task.status === "paused" ? (
-                <Play className="h-3 w-3" />
-              ) : (
-                <RotateCcw className="h-3 w-3" />
+            <>
+              {!task.url.startsWith("cloud-zip://") && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRefreshLink();
+                  }}
+                  title={t("downloads.refreshLinkTitle")}
+                  className={`rounded p-1 cursor-pointer ${
+                    task.status === "failed"
+                      ? "text-[#E78A4E] hover:bg-[#E78A4E]/15"
+                      : "text-slate-400 hover:text-[#E78A4E] hover:bg-white/[0.08]"
+                  }`}
+                >
+                  <Link2 className="h-3 w-3" />
+                </button>
               )}
-            </button>
+              <button
+                type="button"
+                onClick={onResume}
+                title={t("downloads.resumeTitle")}
+                className="rounded p-1 text-emerald-300 hover:bg-emerald-500/15 cursor-pointer"
+              >
+                {task.status === "paused" ? (
+                  <Play className="h-3 w-3" />
+                ) : (
+                  <RotateCcw className="h-3 w-3" />
+                )}
+              </button>
+            </>
           )}
           {task.status === "completed" && isVideo && (
             <button
@@ -2850,23 +3025,39 @@ const DownloadCard = memo(function DownloadCard({
           {(task.status === "paused" ||
             task.status === "failed" ||
             task.status === "cancelled") && (
-            <button
-              onClick={onResume}
-              title={
-                task.status === "paused"
-                  ? task.supports_range
-                    ? t("downloads.resumeTitle")
-                    : t("downloads.restartFromZeroTitle")
-                  : t("downloads.retryTitle")
-              }
-              className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 hover:bg-emerald-500/25 p-1.5 text-emerald-300 cursor-pointer"
-            >
-              {task.status === "paused" ? (
-                <Play className="h-3.5 w-3.5" />
-              ) : (
-                <RotateCcw className="h-3.5 w-3.5" />
+            <>
+              {!task.url.startsWith("cloud-zip://") && (
+                <button
+                  type="button"
+                  onClick={onRefreshLink}
+                  title={t("downloads.refreshLinkTitle")}
+                  className={`rounded-lg border p-1.5 cursor-pointer ${
+                    task.status === "failed"
+                      ? "border-[#E78A4E]/40 bg-[#E78A4E]/15 hover:bg-[#E78A4E]/25 text-[#E78A4E]"
+                      : "border-white/[0.08] bg-white/[0.04] hover:bg-[#E78A4E]/15 hover:text-[#E78A4E] text-slate-300"
+                  }`}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                </button>
               )}
-            </button>
+              <button
+                onClick={onResume}
+                title={
+                  task.status === "paused"
+                    ? task.supports_range
+                      ? t("downloads.resumeTitle")
+                      : t("downloads.restartFromZeroTitle")
+                    : t("downloads.retryTitle")
+                }
+                className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 hover:bg-emerald-500/25 p-1.5 text-emerald-300 cursor-pointer"
+              >
+                {task.status === "paused" ? (
+                  <Play className="h-3.5 w-3.5" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </>
           )}
 
           {task.status === "completed" && isVideo && (

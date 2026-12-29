@@ -269,6 +269,117 @@ export function joinFolderPath(baseDir: string, folderName: string): string {
   return `${base}${sep}${cleanChild}`;
 }
 
+const CATEGORY_MAP: Record<string, string> = {
+  mp4: "Videos",
+  mkv: "Videos",
+  webm: "Videos",
+  mov: "Videos",
+  avi: "Videos",
+  m4v: "Videos",
+  ts: "Videos",
+  m2ts: "Videos",
+  wmv: "Videos",
+  flv: "Videos",
+  mpg: "Videos",
+  mpeg: "Videos",
+  "3gp": "Videos",
+  mp3: "Music",
+  m4a: "Music",
+  flac: "Music",
+  wav: "Music",
+  ogg: "Music",
+  opus: "Music",
+  aac: "Music",
+  wma: "Music",
+  alac: "Music",
+  aiff: "Music",
+  zip: "Archives",
+  rar: "Archives",
+  "7z": "Archives",
+  tar: "Archives",
+  gz: "Archives",
+  tgz: "Archives",
+  bz2: "Archives",
+  xz: "Archives",
+  zst: "Archives",
+  lz4: "Archives",
+  cab: "Archives",
+  exe: "Programs",
+  msi: "Programs",
+  apk: "Programs",
+  xapk: "Programs",
+  deb: "Programs",
+  rpm: "Programs",
+  appimage: "Programs",
+  dmg: "Programs",
+  pkg: "Programs",
+  iso: "Programs",
+  img: "Programs",
+  msix: "Programs",
+  pdf: "Documents",
+  epub: "Documents",
+  mobi: "Documents",
+  azw3: "Documents",
+  doc: "Documents",
+  docx: "Documents",
+  xls: "Documents",
+  xlsx: "Documents",
+  ppt: "Documents",
+  pptx: "Documents",
+  txt: "Documents",
+  md: "Documents",
+  csv: "Documents",
+  rtf: "Documents",
+  odt: "Documents",
+  png: "Images",
+  jpg: "Images",
+  jpeg: "Images",
+  webp: "Images",
+  gif: "Images",
+  svg: "Images",
+  bmp: "Images",
+  tiff: "Images",
+  heic: "Images",
+  avif: "Images",
+  psd: "Images",
+};
+
+const KNOWN_CATEGORY_FOLDERS = new Set([
+  "videos",
+  "music",
+  "archives",
+  "programs",
+  "documents",
+  "images",
+  "movies",
+  "tv",
+]);
+
+/** Maps a single filename's extension to its category subfolder (`Videos`, `Music`, etc.) or `null`. */
+export function categorizeFileName(name: string): string | null {
+  const base = (name || "").trim().split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  const dot = base.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const ext = base.slice(dot + 1);
+  return CATEGORY_MAP[ext] ?? null;
+}
+
+/** Suggests `<baseDir>/<Category>` for a single file without ever double-nesting. */
+export function suggestCategoryDir(
+  baseDir: string,
+  fileName: string
+): { dir: string; category: string } | null {
+  const category = categorizeFileName(fileName);
+  if (!category) return null;
+  const base = (baseDir || "").trim().replace(/[\\/]+$/, "");
+  if (!base) return null;
+  const lastSeg = base.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  if (KNOWN_CATEGORY_FOLDERS.has(lastSeg) || lastSeg.startsWith("season ")) {
+    return null;
+  }
+  return { dir: joinFolderPath(base, category), category };
+}
+
 const KNOWN_DEBRID_HOSTERS = [
   "1fichier.com",
   "rapidgator.net",

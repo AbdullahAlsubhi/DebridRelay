@@ -91,6 +91,7 @@ chaquopy {
         version = "3.13"
         pip {
             install("certifi")
+            install("yt-dlp")
         }
     }
 }

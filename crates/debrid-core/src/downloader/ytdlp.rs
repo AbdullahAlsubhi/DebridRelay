@@ -5,10 +5,10 @@
 //! (Linux) on first launch and on demand, keeping the desktop installer small while
 //! requiring zero manual setup from the user.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use flate2::read::GzDecoder;
@@ -21,6 +21,63 @@ const YTDLP_TASK_PREFIX: &str = "ytdlp://";
 const REFRESH_INTERVAL_SECS: u64 = 7 * 24 * 60 * 60;
 
 static PROVISION_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static EMBEDDED_MEDIA_RUNNER: OnceLock<Arc<dyn EmbeddedMediaRunner>> = OnceLock::new();
+
+/// Host-provided embedded media runtime (used on Android via Chaquopy Python + MediaMuxer
+/// so mobile devices support YouTube / web video downloads & playlists with zero desktop binaries).
+pub trait EmbeddedMediaRunner: Send + Sync {
+    fn is_available(&self) -> bool;
+    fn probe_media(&self, url: &str) -> std::result::Result<String, String>;
+    fn probe_playlist(&self, url: &str, max_entries: usize) -> std::result::Result<String, String>;
+    fn resolve_stream(&self, url: &str, format_key: &str) -> std::result::Result<String, String>;
+    fn mux_mp4(
+        &self,
+        video_path: &str,
+        audio_path: &str,
+        output_path: &str,
+    ) -> std::result::Result<(), String>;
+}
+
+pub fn register_embedded_media_runner(runner: Arc<dyn EmbeddedMediaRunner>) {
+    let _ = EMBEDDED_MEDIA_RUNNER.set(runner);
+}
+
+pub fn embedded_media_runner() -> Option<Arc<dyn EmbeddedMediaRunner>> {
+    EMBEDDED_MEDIA_RUNNER.get().cloned()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaylistEntry {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    pub duration_seconds: Option<u64>,
+    pub uploader: Option<String>,
+    pub thumbnail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaylistInfo {
+    pub title: String,
+    pub uploader: Option<String>,
+    pub webpage_url: String,
+    pub entries: Vec<PlaylistEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvedMediaStream {
+    pub title: String,
+    pub ext: String,
+    pub video_url: String,
+    #[serde(default)]
+    pub video_headers: HashMap<String, String>,
+    pub audio_url: Option<String>,
+    #[serde(default)]
+    pub audio_headers: HashMap<String, String>,
+    pub approx_bytes: Option<u64>,
+    #[serde(default)]
+    pub is_audio_only: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct YtdlpStatus {
@@ -140,6 +197,14 @@ pub fn find_ytdlp_binary() -> Option<PathBuf> {
 }
 
 pub fn get_status() -> YtdlpStatus {
+    if let Some(runner) = embedded_media_runner() {
+        let avail = runner.is_available();
+        return YtdlpStatus {
+            available: avail,
+            path: avail.then(|| "embedded-android".to_string()),
+            ffmpeg_available: avail,
+        };
+    }
     let found = find_ytdlp_binary();
     let ffmpeg_available = crate::subtitles::sync::find_ffmpeg_binary().is_some();
     YtdlpStatus {
@@ -375,6 +440,30 @@ pub async fn probe_media_url(client: &reqwest::Client, url: &str) -> Result<Ytdl
         ));
     }
 
+    if let Some(runner) = embedded_media_runner() {
+        let url_owned = trimmed.to_string();
+        let raw_json = tokio::task::spawn_blocking(move || runner.probe_media(&url_owned))
+            .await
+            .map_err(|e| DebridError::Other(format!("Media probe task panicked: {e}")))?
+            .map_err(DebridError::Other)?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw_json)
+            .map_err(|e| DebridError::Other(format!("Invalid media probe response: {e}")))?;
+        if !parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+            let msg = parsed
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Could not read media details from this URL");
+            return Err(DebridError::Other(msg.to_string()));
+        }
+        let info_val = parsed
+            .get("info")
+            .cloned()
+            .ok_or_else(|| DebridError::Other("Missing media info payload".into()))?;
+        let info: YtdlpMediaInfo = serde_json::from_value(info_val)
+            .map_err(|e| DebridError::Other(format!("Could not decode media info: {e}")))?;
+        return Ok(info);
+    }
+
     if find_ytdlp_binary().is_none() || crate::subtitles::sync::find_ffmpeg_binary().is_none() {
         let _ = ensure_media_tools_ready(client, false).await;
     }
@@ -555,6 +644,251 @@ pub async fn probe_media_url(client: &reqwest::Client, url: &str) -> Result<Ytdl
         extractor,
         presets,
     })
+}
+
+/// Probes a playlist or channel URL quickly using flat extraction (up to `max_entries` items)
+/// so the user can pick specific videos + quality before queuing.
+pub async fn probe_playlist_url(
+    client: &reqwest::Client,
+    url: &str,
+    max_entries: usize,
+) -> Result<PlaylistInfo> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+        return Err(DebridError::InvalidInput(
+            "Playlist URL must start with http:// or https://".into(),
+        ));
+    }
+    let limit = max_entries.clamp(1, 200);
+
+    if let Some(runner) = embedded_media_runner() {
+        let url_owned = trimmed.to_string();
+        let raw_json =
+            tokio::task::spawn_blocking(move || runner.probe_playlist(&url_owned, limit))
+                .await
+                .map_err(|e| DebridError::Other(format!("Playlist probe task panicked: {e}")))?
+                .map_err(DebridError::Other)?;
+        let parsed: serde_json::Value = serde_json::from_str(&raw_json)
+            .map_err(|e| DebridError::Other(format!("Invalid playlist response: {e}")))?;
+        if !parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+            let msg = parsed
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Could not read playlist");
+            return Err(DebridError::Other(msg.to_string()));
+        }
+        let pl_val = parsed
+            .get("playlist")
+            .cloned()
+            .ok_or_else(|| DebridError::Other("Missing playlist payload".into()))?;
+        let playlist: PlaylistInfo = serde_json::from_value(pl_val)
+            .map_err(|e| DebridError::Other(format!("Could not decode playlist: {e}")))?;
+        return Ok(playlist);
+    }
+
+    if find_ytdlp_binary().is_none() {
+        let _ = ensure_media_tools_ready(client, false).await;
+    }
+    let ytdlp = find_ytdlp_binary().ok_or_else(|| {
+        DebridError::Other(
+            "Built-in media engine is still initializing — please try again in a moment.".into(),
+        )
+    })?;
+
+    let limit_str = limit.to_string();
+    let mut cmd = tokio::process::Command::new(&ytdlp);
+    cmd.args([
+        "--flat-playlist",
+        "--dump-single-json",
+        "--no-warnings",
+        "--skip-download",
+        "--playlist-end",
+        &limit_str,
+        "--",
+        trimmed,
+    ])
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped());
+    configure_hidden_tokio_cmd(&mut cmd);
+
+    let output = tokio::time::timeout(Duration::from_secs(35), cmd.output())
+        .await
+        .map_err(|_| DebridError::Other("Timed out loading playlist (35s).".into()))?
+        .map_err(|e| DebridError::Other(format!("Could not run media engine: {e}")))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let brief = stderr
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("Could not read playlist from this URL");
+        return Err(DebridError::Other(brief.to_string()));
+    }
+
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|e| DebridError::Other(format!("Invalid playlist metadata: {e}")))?;
+
+    let pl_title = json
+        .get("title")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Playlist")
+        .to_string();
+    let pl_uploader = json
+        .get("uploader")
+        .or_else(|| json.get("channel"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let webpage_url = json
+        .get("webpage_url")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(trimmed)
+        .to_string();
+    let root_extractor = json
+        .get("extractor_key")
+        .or_else(|| json.get("extractor"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let raw_entries: Vec<&serde_json::Value> =
+        if let Some(arr) = json.get("entries").and_then(|v| v.as_array()) {
+            arr.iter().take(limit).collect()
+        } else {
+            vec![&json]
+        };
+
+    let mut entries = Vec::new();
+    for (idx, item) in raw_entries.into_iter().enumerate() {
+        let raw_url = item
+            .get("webpage_url")
+            .or_else(|| item.get("url"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        let item_id = item
+            .get("id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("item-{}", idx + 1));
+
+        let item_url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
+            raw_url.to_string()
+        } else if !raw_url.is_empty() {
+            let ie = item
+                .get("ie_key")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&root_extractor)
+                .to_ascii_lowercase();
+            if ie.contains("youtube") {
+                format!("https://www.youtube.com/watch?v={raw_url}")
+            } else {
+                continue;
+            }
+        } else {
+            continue;
+        };
+
+        let title = item
+            .get("title")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .unwrap_or("");
+        if title.is_empty() || title == "[Deleted video]" || title == "[Private video]" {
+            continue;
+        }
+
+        let duration_seconds = item
+            .get("duration")
+            .and_then(|v| v.as_f64())
+            .filter(|d| *d > 0.0)
+            .map(|d| d.round() as u64);
+        let uploader = item
+            .get("uploader")
+            .or_else(|| item.get("channel"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let thumbnail = item
+            .get("thumbnail")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+            .map(str::to_string)
+            .or_else(|| {
+                item.get("thumbnails")
+                    .and_then(|v| v.as_array())
+                    .and_then(|arr| arr.last())
+                    .and_then(|t| t.get("url"))
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| s.starts_with("http://") || s.starts_with("https://"))
+                    .map(str::to_string)
+            });
+
+        entries.push(PlaylistEntry {
+            id: item_id,
+            title: title.to_string(),
+            url: item_url,
+            duration_seconds,
+            uploader,
+            thumbnail,
+        });
+    }
+
+    if entries.is_empty() {
+        return Err(DebridError::Other(
+            "No downloadable videos found in this playlist.".into(),
+        ));
+    }
+
+    Ok(PlaylistInfo {
+        title: pl_title,
+        uploader: pl_uploader,
+        webpage_url,
+        entries,
+    })
+}
+
+/// Resolves direct stream URLs via the embedded Android media runner.
+pub async fn resolve_embedded_media_stream(
+    url: &str,
+    format_key: &str,
+) -> Result<ResolvedMediaStream> {
+    let runner = embedded_media_runner().ok_or_else(|| {
+        DebridError::Other("Embedded media engine is not available on this platform.".into())
+    })?;
+    let u = url.trim().to_string();
+    let k = format_key.trim().to_string();
+    let raw_json = tokio::task::spawn_blocking(move || runner.resolve_stream(&u, &k))
+        .await
+        .map_err(|e| DebridError::Other(format!("Media resolve task panicked: {e}")))?
+        .map_err(DebridError::Other)?;
+    let parsed: serde_json::Value = serde_json::from_str(&raw_json)
+        .map_err(|e| DebridError::Other(format!("Invalid stream resolve response: {e}")))?;
+    if !parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let msg = parsed
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Could not resolve playable stream URL");
+        return Err(DebridError::Other(msg.to_string()));
+    }
+    let stream_val = parsed
+        .get("stream")
+        .cloned()
+        .ok_or_else(|| DebridError::Other("Missing stream payload".into()))?;
+    let stream: ResolvedMediaStream = serde_json::from_value(stream_val)
+        .map_err(|e| DebridError::Other(format!("Could not decode stream metadata: {e}")))?;
+    Ok(stream)
 }
 
 fn normalize_height_bucket(h: u32) -> u32 {
