@@ -1,4 +1,4 @@
-// DebridRelay v2.0.1 — Clean, Minimal Single-Screen Popup
+// DebridRelay v2.0.2 — Clean, Minimal Single-Screen Popup
 const ext = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
 

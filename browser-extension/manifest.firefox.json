@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "DebridRelay Download Manager",
   "short_name": "DebridRelay",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Zero-click download manager & Debrid companion: 32x speed, video & audio capture, magnet handoff, and Alt+Click bypass.",
   "homepage_url": "https://github.com/AbdullahAlsubhi/DebridRelay",
   "browser_specific_settings": {
@@ -23,7 +23,6 @@
     "storage",
     "tabs",
     "webRequest",
-    "scripting",
     "nativeMessaging"
   ],
   "host_permissions": [

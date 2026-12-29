@@ -1,4 +1,4 @@
-// DebridRelay Floating Video Downloader Overlay (v2.0.1)
+// DebridRelay Floating Video Downloader Overlay (v2.0.2)
 // - Runs inside a closed Shadow DOM so page CSS never interferes.
 // - Click "Download video" -> instant download of the best default stream.
 // - Click arrow (▾) -> open dropdown with all detected streams / qualities + "Always hide".
@@ -1019,7 +1019,11 @@
       const moreBtn = document.createElement("button");
       moreBtn.type = "button";
       moreBtn.className = "dd-more-toggle";
-      moreBtn.innerHTML = `<span>More qualities</span><span>${qualitiesExpanded ? "▾" : "▸"}</span>`;
+      const moreLabel = document.createElement("span");
+      moreLabel.textContent = "More qualities";
+      const moreArrow = document.createElement("span");
+      moreArrow.textContent = qualitiesExpanded ? "▾" : "▸";
+      moreBtn.append(moreLabel, moreArrow);
       moreBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         qualitiesExpanded = !qualitiesExpanded;
