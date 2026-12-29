@@ -6,8 +6,10 @@ import {
   Clock,
   Cloud,
   Download,
+  Film,
   FolderOpen,
   KeyRound,
+  Magnet,
   Pause,
   Play,
   Plus,
@@ -39,12 +41,15 @@ import { DeleteFileModal } from "../components/DeleteFileModal";
 import { BrandMark } from "../components/BrandMark";
 import { PauseNoResumeModal } from "../components/PauseNoResumeModal";
 import { COUNT_DOWNLOADS, COUNT_FILES, formatPlural, useI18n } from "../lib/i18n";
+import { classifySmartInput, type SmartLinkMatch } from "../lib/smartLink";
 
 interface HomeViewProps {
   activeAccount: AccountView | null;
   activeUserInfo?: UserAccountInfo | null;
   watchNewCount?: number;
   downloads: DownloadsSnapshot;
+  unopenedDownloadIds?: Set<string>;
+  onMarkDownloadOpened?: (id: string) => void;
   cloudItems: CloudItem[];
   speedUnit: SpeedUnit;
   isAndroid?: boolean;
@@ -52,6 +57,7 @@ interface HomeViewProps {
   onRemoveRecentSearch: (query: string) => void;
   onClearRecentSearches: () => void;
   onQuickSearch: (query: string, category: SearchCategory) => void;
+  onSmartLinkDetected: (match: SmartLinkMatch) => void;
   onNavigate: (tab: NavTab) => void;
   onOpenQuickAdd: () => void;
   onOpenSubtitles: (target: { videoPath: string; taskId: string | null; title: string }) => void;
@@ -84,6 +90,8 @@ export const HomeView = memo(function HomeView({
   activeUserInfo = null,
   watchNewCount = 0,
   downloads,
+  unopenedDownloadIds,
+  onMarkDownloadOpened,
   cloudItems,
   speedUnit,
   isAndroid = false,
@@ -91,6 +99,7 @@ export const HomeView = memo(function HomeView({
   onRemoveRecentSearch,
   onClearRecentSearches,
   onQuickSearch,
+  onSmartLinkDetected,
   onNavigate,
   onOpenQuickAdd,
   onOpenSubtitles,
@@ -142,11 +151,37 @@ export const HomeView = memo(function HomeView({
     .slice(0, 3);
   const readyCloud = cloudItems.filter((i) => i.download_ready).slice(0, 3);
 
+  const detectedLink = useMemo(() => classifySmartInput(query), [query]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!query.trim()) return;
+    const trimmed = query.trim();
+    if (!trimmed) return;
     setHistoryOpen(false);
-    onQuickSearch(query.trim(), "all");
+    const smart = classifySmartInput(trimmed);
+    if (smart) {
+      setQuery("");
+      onSmartLinkDetected(smart);
+      return;
+    }
+    onQuickSearch(trimmed, "all");
+  };
+
+  const handleSearchPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData("text") ?? "";
+    if (!pasted.trim()) return;
+    const el = e.currentTarget;
+    const replacesAll =
+      !query.trim() ||
+      (el.selectionStart === 0 && el.selectionEnd === query.length);
+    if (!replacesAll) return;
+    const smart = classifySmartInput(pasted);
+    if (smart) {
+      e.preventDefault();
+      setHistoryOpen(false);
+      setQuery("");
+      onSmartLinkDetected(smart);
+    }
   };
 
   return (
@@ -263,11 +298,20 @@ export const HomeView = memo(function HomeView({
 
           <form onSubmit={handleSubmit} className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0">
-              <Search className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              {detectedLink?.mode === "video" ? (
+                <Film className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E78A4E]" />
+              ) : detectedLink?.mode === "magnet" ? (
+                <Magnet className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E78A4E]" />
+              ) : detectedLink ? (
+                <Download className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E78A4E]" />
+              ) : (
+                <Search className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+              )}
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onPaste={handleSearchPaste}
                 onFocus={() => setHistoryOpen(true)}
                 onBlur={() => setTimeout(() => setHistoryOpen(false), 160)}
                 placeholder={
@@ -327,8 +371,14 @@ export const HomeView = memo(function HomeView({
               disabled={!query.trim()}
               className="db-press min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#E78A4E] hover:bg-[#F09B63] px-3.5 md:px-5 py-2.5 md:py-3 text-xs font-semibold text-[#1B1B1E] disabled:opacity-45 cursor-pointer shrink-0"
             >
-              <Search className="h-4 w-4 stroke-[2.25]" />
-              <span className="hidden sm:inline">{t("common.search")}</span>
+              {detectedLink ? (
+                <Download className="h-4 w-4 stroke-[2.25]" />
+              ) : (
+                <Search className="h-4 w-4 stroke-[2.25]" />
+              )}
+              <span className="hidden sm:inline">
+                {detectedLink ? t("common.download") : t("common.search")}
+              </span>
             </button>
           </form>
         </section>
@@ -558,20 +608,35 @@ export const HomeView = memo(function HomeView({
               </div>
             ) : (
               <div className="space-y-2">
-                {latestCompleted.map((tItem) => (
+                {latestCompleted.map((tItem) => {
+                  const isUnopened = Boolean(unopenedDownloadIds?.has(tItem.id));
+                  return (
                   <div
                     key={tItem.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-[#0b0e16] hover:border-[#D4BE98]/20 transition-colors px-3.5 py-2.5"
+                    className={`flex items-center justify-between gap-2 rounded-xl border transition-colors px-3.5 py-2.5 ${
+                      isUnopened
+                        ? "border-[#E78A4E]/45 bg-[#E78A4E]/[0.08] hover:border-[#E78A4E]/65"
+                        : "border-white/[0.06] bg-[#0b0e16] hover:border-[#D4BE98]/20"
+                    }`}
                   >
                     <div className="min-w-0 flex-1">
                       <button
                         type="button"
                         dir="auto"
-                        onClick={() => api.openFilePath(tItem.file_path).catch(() => {})}
+                        onClick={() => {
+                          onMarkDownloadOpened?.(tItem.id);
+                          api.openFilePath(tItem.file_path).catch(() => {});
+                        }}
                         title={t("home.openFile")}
-                        className="block max-w-full text-start text-xs font-medium text-slate-100 hover:text-[#E78A4E] hover:underline underline-offset-2 truncate cursor-pointer"
+                        className="inline-flex items-center gap-1.5 max-w-full text-start text-xs font-medium text-slate-100 hover:text-[#E78A4E] hover:underline underline-offset-2 cursor-pointer"
                       >
-                        {tItem.name}
+                        {isUnopened && (
+                          <span
+                            aria-hidden="true"
+                            className="h-1.5 w-1.5 rounded-full bg-[#E78A4E] shrink-0"
+                          />
+                        )}
+                        <span className="truncate">{tItem.name}</span>
                       </button>
                       <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px] text-slate-500 tabular-nums">
                         <span dir="ltr">{formatBytes(tItem.total_bytes || tItem.downloaded_bytes)}</span>
@@ -592,7 +657,7 @@ export const HomeView = memo(function HomeView({
                             })
                           }
                           title={t("home.subtitlesTitle")}
-                          className="rounded-md p-1.5 text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+                          className="rounded-md p-1.5 text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer"
                         >
                           <Subtitles className="h-3.5 w-3.5" />
                         </button>
@@ -613,7 +678,8 @@ export const HomeView = memo(function HomeView({
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "DebridRelay Download Manager",
   "short_name": "DebridRelay",
-  "version": "1.2.0",
-  "description": "Route browser downloads & web videos to DebridRelay with 32x multi-connection speed, HLS support, and pause/resume.",
+  "version": "2.0.0",
+  "description": "Zero-click download manager & Debrid Cloud companion: 32x multi-connection speed, live popup queue, HLS/DASH capture, magnet links, and Alt+Click bypass.",
   "homepage_url": "https://github.com/AbdullahAlsubhi/DebridRelay",
   "browser_specific_settings": {
     "gecko": {
@@ -22,7 +22,9 @@
     "contextMenus",
     "storage",
     "tabs",
-    "webRequest"
+    "webRequest",
+    "scripting",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "<all_urls>",
@@ -34,6 +36,29 @@
     ]
   },
   "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "media-hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
     {
       "matches": [
         "http://*/*",
@@ -63,5 +88,17 @@
     "48": "icons/icon48.png",
     "64": "icons/icon64.png",
     "128": "icons/icon128.png"
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "icons/icon32.png",
+        "icons/icon48.png"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ]
 }

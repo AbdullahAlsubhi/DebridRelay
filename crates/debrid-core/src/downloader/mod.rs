@@ -1,6 +1,7 @@
 pub mod checksum;
 pub mod disk;
 pub mod hls;
+pub mod ytdlp;
 pub mod planner;
 pub mod sparse;
 pub mod state;
@@ -717,7 +718,10 @@ impl DownloadManager {
         let trimmed_url = url.trim().to_string();
         let is_cloud_zip =
             trimmed_url.starts_with("cloud-zip://") && cloud_source.as_ref().is_some_and(|s| s.zip);
+        let ytdlp_real_url = ytdlp::parse_ytdlp_task_url(&trimmed_url).map(|(_, u)| u.to_string());
+        let is_ytdlp = ytdlp_real_url.is_some();
         if !is_cloud_zip
+            && !is_ytdlp
             && !trimmed_url.starts_with("http://")
             && !trimmed_url.starts_with("https://")
         {
@@ -732,13 +736,13 @@ impl DownloadManager {
             .unwrap_or_else(|| settings.download_dir.clone());
         std::fs::create_dir_all(&target_dir)?;
 
-        let is_hls = hls::is_hls_url(&trimmed_url);
+        let is_hls = !is_ytdlp && hls::is_hls_url(&trimmed_url);
         let rel_candidate = relative_path
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
 
-        let (dest_dir, clean_name) = if !is_cloud_zip && !is_hls {
+        let (dest_dir, clean_name) = if !is_cloud_zip && !is_hls && !is_ytdlp {
             if let Some(rel) = rel_candidate {
                 resolve_member_destination(
                     Path::new(&target_dir),
@@ -797,6 +801,8 @@ impl DownloadManager {
 
         let remote_host = if is_cloud_zip {
             None
+        } else if let Some(ref real) = ytdlp_real_url {
+            crate::diagnostics::url_host_only(real)
         } else {
             crate::diagnostics::url_host_only(&trimmed_url)
         };
@@ -2377,6 +2383,17 @@ impl DownloadManager {
         }
 
         // =========================================================================
+        // STEP 0.6: OPTIONAL DESKTOP YT-DLP MEDIA-PAGE DOWNLOADER + FFMPEG MUXING
+        // =========================================================================
+        if let Some((fmt_key, real_url)) = ytdlp::parse_ytdlp_task_url(&task.url) {
+            let fmt_owned = fmt_key.to_string();
+            let url_owned = real_url.to_string();
+            return self
+                .execute_ytdlp_download(task_id, &mut task, &fmt_owned, &url_owned, &final_path, stop_rx)
+                .await;
+        }
+
+        // =========================================================================
         // STEP 1: MDM-STYLE RESUME CHECK FIRST (NEVER truncate existing `.debridpart`!)
         // =========================================================================
         let existing_state = ResumeState::load(&meta_path)
@@ -2937,10 +2954,52 @@ impl DownloadManager {
                     .await
                     .map_err(|e| DebridError::Other(format!("Rename task failed: {e}")))??;
                 let _ = std::fs::remove_file(meta_path);
+                let final_size = self
+                    .maybe_extract_audio_in_place(final_path, final_size)
+                    .await;
                 self.mark_completed(task_id, final_size).await;
             }
         }
         Ok(())
+    }
+
+    async fn maybe_extract_audio_in_place(&self, final_path: &Path, current_size: u64) -> u64 {
+        let want_audio_ext = final_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| e == "mp3" || e == "m4a");
+        let Some(ext) = want_audio_ext else {
+            return current_size;
+        };
+        if !hls::is_video_container_bytes(final_path) {
+            return current_size;
+        }
+        if crate::subtitles::sync::find_ffmpeg_binary().is_none() {
+            let _ = ytdlp::ensure_media_tools_ready(&self.inner.client, false).await;
+        }
+        let Some(ff) = crate::subtitles::sync::find_ffmpeg_binary() else {
+            return current_size;
+        };
+        let fp = final_path.to_path_buf();
+        match tokio::task::spawn_blocking(move || -> Result<Option<u64>> {
+            let tmp_vid = fp.with_extension("debrid_src_vid.tmp");
+            let tmp_aud = fp.with_extension(format!("debrid_out.{ext}"));
+            retry_rename(&fp, &tmp_vid)?;
+            if hls::extract_audio_to_file(&ff, &tmp_vid, &tmp_aud) {
+                retry_rename(&tmp_aud, &fp)?;
+                let _ = std::fs::remove_file(&tmp_vid);
+                return Ok(Some(std::fs::metadata(&fp)?.len()));
+            }
+            let _ = retry_rename(&tmp_vid, &fp);
+            let _ = std::fs::remove_file(&tmp_aud);
+            Ok(None)
+        })
+        .await
+        {
+            Ok(Ok(Some(new_sz))) => new_sz,
+            _ => current_size,
+        }
     }
 
     async fn finalize_part_file(
@@ -2974,7 +3033,10 @@ impl DownloadManager {
         .await
         .map_err(|e| DebridError::Other(format!("Finalize task panicked: {e}")))??;
 
-        self.mark_completed(task_id, total_bytes).await;
+        let final_size = self
+            .maybe_extract_audio_in_place(final_path, total_bytes)
+            .await;
+        self.mark_completed(task_id, final_size).await;
         Ok(())
     }
 
@@ -3722,9 +3784,10 @@ impl DownloadManager {
             }
         };
 
+        let (clean_hls_url, preferred_height) = hls::extract_preferred_height(&task.url);
         let (resolved_url, first_text) = tokio::select! {
             _ = stop_rx.changed() => return Ok(()),
-            r = fetch_text(task.url.clone(), task.request_headers.clone()) => r?,
+            r = fetch_text(clean_hls_url, task.request_headers.clone()) => r?,
         };
 
         let Some(parsed) = hls::parse_m3u8(&resolved_url, &first_text) else {
@@ -3733,72 +3796,127 @@ impl DownloadManager {
             ));
         };
 
-        let (media_url, init_url, segments, encrypted, has_separate_audio, total_duration) =
-            match parsed {
-                hls::ParsedM3u8::Master {
-                    variants,
-                    has_separate_audio,
-                } => {
-                    if has_separate_audio {
-                        (resolved_url.clone(), None, Vec::new(), false, true, 0.0)
-                    } else if let Some(best) = variants.first() {
-                        let (m_url, m_text) = tokio::select! {
-                            _ = stop_rx.changed() => return Ok(()),
-                            r = fetch_text(best.url.clone(), task.request_headers.clone()) => r?,
-                        };
-                        match hls::parse_m3u8(&m_url, &m_text) {
-                            Some(hls::ParsedM3u8::Media {
-                                init_url,
-                                segments,
-                                encrypted,
-                                total_duration_secs,
-                            }) => (m_url, init_url, segments, encrypted, false, total_duration_secs),
-                            _ => {
-                                return Err(DebridError::Other(
-                                    "Master HLS playlist did not resolve to a valid media stream"
-                                        .into(),
-                                ))
-                            }
-                        }
-                    } else {
+        let (
+            media_url,
+            init_url,
+            segments,
+            audio_init_url,
+            audio_segments,
+            encrypted,
+            total_duration,
+        ) = match parsed {
+            hls::ParsedM3u8::Master {
+                variants,
+                audio_tracks,
+                has_separate_audio,
+            } => {
+                let Some(best) = hls::select_video_variant(&variants, preferred_height) else {
+                    return Err(DebridError::Other(
+                        "HLS master playlist contained no playable video variants".into(),
+                    ));
+                };
+                let (v_url, v_text) = tokio::select! {
+                    _ = stop_rx.changed() => return Ok(()),
+                    r = fetch_text(best.url.clone(), task.request_headers.clone()) => r?,
+                };
+                let (v_init, v_segs, v_enc, v_dur) = match hls::parse_m3u8(&v_url, &v_text) {
+                    Some(hls::ParsedM3u8::Media {
+                        init_url,
+                        segments,
+                        encrypted,
+                        total_duration_secs,
+                    }) => (init_url, segments, encrypted, total_duration_secs),
+                    _ => {
                         return Err(DebridError::Other(
-                            "HLS master playlist contained no playable video variants".into(),
-                        ));
+                            "Master HLS playlist did not resolve to a valid video stream".into(),
+                        ))
+                    }
+                };
+
+                let mut a_init = None;
+                let mut a_segs = Vec::new();
+                let mut a_enc = false;
+
+                if has_separate_audio {
+                    if let Some(audio_track) = hls::select_audio_track(best, &audio_tracks) {
+                        let (a_url, a_text) = tokio::select! {
+                            _ = stop_rx.changed() => return Ok(()),
+                            r = fetch_text(audio_track.url.clone(), task.request_headers.clone()) => r?,
+                        };
+                        if let Some(hls::ParsedM3u8::Media {
+                            init_url,
+                            segments,
+                            encrypted,
+                            ..
+                        }) = hls::parse_m3u8(&a_url, &a_text)
+                        {
+                            a_init = init_url;
+                            a_segs = segments;
+                            a_enc = encrypted;
+                        }
                     }
                 }
-                hls::ParsedM3u8::Media {
-                    init_url,
-                    segments,
-                    encrypted,
-                    total_duration_secs,
-                } => (
-                    resolved_url.clone(),
-                    init_url,
-                    segments,
-                    encrypted,
-                    false,
-                    total_duration_secs,
-                ),
-            };
 
-        // If stream has split audio tracks or AES-128 encryption, stream cleanly via bundled FFmpeg
-        if has_separate_audio || encrypted {
+                (
+                    v_url,
+                    v_init,
+                    v_segs,
+                    a_init,
+                    a_segs,
+                    v_enc || a_enc,
+                    v_dur,
+                )
+            }
+            hls::ParsedM3u8::Media {
+                init_url,
+                segments,
+                encrypted,
+                total_duration_secs,
+            } => (
+                resolved_url.clone(),
+                init_url,
+                segments,
+                None,
+                Vec::new(),
+                encrypted,
+                total_duration_secs,
+            ),
+        };
+
+        // For AES-128 encrypted HLS streams, use the built-in media downloader (works offline with
+        // local FFmpeg builds that have --disable-network) and fall back to FFmpeg only if needed.
+        if encrypted {
+            if ytdlp::find_ytdlp_binary().is_none()
+                || crate::subtitles::sync::find_ffmpeg_binary().is_none()
+            {
+                let _ = ytdlp::ensure_media_tools_ready(&self.inner.client, false).await;
+            }
+            if ytdlp::find_ytdlp_binary().is_some() {
+                self.record_event(task_id, "INFO", "Downloading encrypted video stream");
+                return self
+                    .execute_ytdlp_download(
+                        task_id,
+                        task,
+                        "best",
+                        &resolved_url,
+                        final_path,
+                        stop_rx,
+                    )
+                    .await;
+            }
             let Some(ffmpeg) = crate::subtitles::sync::find_ffmpeg_binary() else {
                 return Err(DebridError::Other(
-                    "FFmpeg is required to download encrypted or split-audio HLS streams".into(),
+                    "Built-in media engine is still initializing — please retry in a moment."
+                        .into(),
                 ));
             };
-            self.record_event(
-                task_id,
-                "INFO",
-                "Downloading multi-track/encrypted HLS stream via FFmpeg (-c copy)",
-            );
+            self.record_event(task_id, "INFO", "Downloading encrypted video stream");
             return self
                 .execute_hls_via_ffmpeg(
                     task_id,
                     task,
                     &ffmpeg,
-                    &media_url,
+                    &resolved_url,
                     part_path,
                     final_path,
                     &stage_dir,
@@ -3808,13 +3926,38 @@ impl DownloadManager {
                 .await;
         }
 
-        if segments.is_empty() {
+        let want_audio_only = final_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("mp3") || e.eq_ignore_ascii_case("m4a"))
+            .unwrap_or(false);
+
+        // When user explicitly requested audio-only on a multi-track HLS stream, skip downloading
+        // the video track completely and download only the audio segments!
+        let audio_only_separate = want_audio_only && !audio_segments.is_empty();
+        let effective_video_segs = if audio_only_separate {
+            Vec::new()
+        } else {
+            segments
+        };
+
+        if effective_video_segs.is_empty() && audio_segments.is_empty() {
             return Err(DebridError::Other(
                 "HLS media playlist contained zero downloadable segments".into(),
             ));
         }
 
-        let total_segs = segments.len();
+        let video_seg_count = effective_video_segs.len();
+        let audio_seg_count = audio_segments.len();
+        let has_separate_audio_track = audio_seg_count > 0;
+        let total_segs = video_seg_count + audio_seg_count;
+
+        if (has_separate_audio_track || want_audio_only)
+            && crate::subtitles::sync::find_ffmpeg_binary().is_none()
+        {
+            let _ = ytdlp::ensure_media_tools_ready(&self.inner.client, false).await;
+        }
+
         task.status = DownloadStatus::Downloading;
         task.supports_range = true; // Resumable at segment boundary!
         task.error = None;
@@ -3847,41 +3990,76 @@ impl DownloadManager {
         self.record_event(
             task_id,
             "INFO",
-            format!("HLS stream resolved: {total_segs} segments ({:.0}s)", total_duration),
+            if audio_only_separate {
+                format!(
+                    "Audio stream resolved: {audio_seg_count} segments ({:.0}s)",
+                    total_duration
+                )
+            } else if has_separate_audio_track {
+                format!(
+                    "HLS stream resolved: {video_seg_count} video + {audio_seg_count} audio segments ({:.0}s)",
+                    total_duration
+                )
+            } else {
+                format!(
+                    "HLS stream resolved: {video_seg_count} segments ({:.0}s)",
+                    total_duration
+                )
+            },
         );
         self.emit_snapshot().await;
 
-        // 1. Download optional fMP4 init segment first
-        if let Some(ref init_u) = init_url {
-            let init_path = stage_dir.join("init.bin");
-            if !init_path.exists() {
-                let req = apply_custom_headers(
-                    self.inner.client.get(init_u).header(ACCEPT_ENCODING, "identity"),
-                    task.request_headers.as_ref(),
-                );
-                let resp = tokio::select! {
-                    _ = stop_rx.changed() => return Ok(()),
-                    r = req.send() => r?.error_for_status()?,
-                };
-                let bytes = tokio::select! {
-                    _ = stop_rx.changed() => return Ok(()),
-                    b = resp.bytes() => b?,
-                };
-                std::fs::write(&init_path, &bytes)?;
+        // 1. Download optional fMP4 init segments (video + separate audio)
+        let init_pairs: [(&Option<String>, &str, bool); 2] = [
+            (&init_url, "init.bin", !audio_only_separate),
+            (&audio_init_url, "ainit.bin", has_separate_audio_track),
+        ];
+        for (opt_url, init_filename, needed) in init_pairs {
+            if !needed {
+                continue;
+            }
+            if let Some(ref init_u) = opt_url {
+                let init_path = stage_dir.join(init_filename);
+                if !init_path.exists() {
+                    let req = apply_custom_headers(
+                        self.inner.client.get(init_u).header(ACCEPT_ENCODING, "identity"),
+                        task.request_headers.as_ref(),
+                    );
+                    let resp = tokio::select! {
+                        _ = stop_rx.changed() => return Ok(()),
+                        r = req.send() => r?.error_for_status()?,
+                    };
+                    let bytes = tokio::select! {
+                        _ = stop_rx.changed() => return Ok(()),
+                        b = resp.bytes() => b?,
+                    };
+                    std::fs::write(&init_path, &bytes)?;
+                }
             }
         }
 
-        // 2. Download all media segments concurrently (resuming any already-staged segments!)
+        // 2. Download all video + audio media segments concurrently (resuming any already-staged segments!)
         let concurrency = task.connections.clamp(1, 8);
         let sem = Arc::new(tokio::sync::Semaphore::new(concurrency));
         let done_segs = Arc::new(AtomicU64::new(0));
         let done_bytes = Arc::new(AtomicU64::new(0));
         let headers_arc = Arc::new(task.request_headers.clone());
 
+        let mut seg_jobs: Vec<(PathBuf, String, usize)> = Vec::with_capacity(total_segs);
+        for (idx, seg_url) in effective_video_segs.into_iter().enumerate() {
+            seg_jobs.push((stage_dir.join(format!("seg_{idx:06}.bin")), seg_url, idx));
+        }
+        for (idx, seg_url) in audio_segments.into_iter().enumerate() {
+            seg_jobs.push((
+                stage_dir.join(format!("aseg_{idx:06}.bin")),
+                seg_url,
+                video_seg_count + idx,
+            ));
+        }
+
         // Count pre-existing segments on resume
-        for idx in 0..total_segs {
-            let sp = stage_dir.join(format!("seg_{idx:06}.bin"));
-            if let Ok(meta) = std::fs::metadata(&sp) {
+        for (sp, _, _) in &seg_jobs {
+            if let Ok(meta) = std::fs::metadata(sp) {
                 if meta.len() > 0 {
                     done_segs.fetch_add(1, Ordering::Relaxed);
                     done_bytes.fetch_add(meta.len(), Ordering::Relaxed);
@@ -3952,8 +4130,7 @@ impl DownloadManager {
 
         let (abort_tx, abort_rx) = watch::channel(false);
         let mut handles = Vec::with_capacity(total_segs);
-        for (idx, seg_url) in segments.into_iter().enumerate() {
-            let sp = stage_dir.join(format!("seg_{idx:06}.bin"));
+        for (sp, seg_url, idx) in seg_jobs {
             if std::fs::metadata(&sp).map(|m| m.len() > 0).unwrap_or(false) {
                 continue;
             }
@@ -4071,15 +4248,24 @@ impl DownloadManager {
             return Err(err);
         }
 
-        // 3. Concatenate staged segments & lossless remux into .mp4
+        // 3. Concatenate staged segments & lossless local mux/remux into .mp4
         let raw_concat = stage_dir.join("concat.bin");
+        let audio_concat = stage_dir.join("audio_concat.bin");
         let stage_clone = stage_dir.clone();
         let raw_clone = raw_concat.clone();
+        let audio_clone = audio_concat.clone();
         let part_clone = part_path.to_path_buf();
+        let audio_ext_owned = final_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .filter(|e| e == "mp3" || e == "m4a")
+            .unwrap_or_else(|| "mp3".to_string());
         let has_init = init_url.is_some();
+        let has_audio_init = audio_init_url.is_some();
 
         let final_size = tokio::task::spawn_blocking(move || -> Result<u64> {
-            {
+            if !audio_only_separate {
                 let mut out = BufWriter::new(File::create(&raw_clone)?);
                 if has_init {
                     let init_p = stage_clone.join("init.bin");
@@ -4088,18 +4274,68 @@ impl DownloadManager {
                         std::io::copy(&mut f, &mut out)?;
                     }
                 }
-                for idx in 0..total_segs {
+                for idx in 0..video_seg_count {
                     let sp = stage_clone.join(format!("seg_{idx:06}.bin"));
                     let mut f = File::open(&sp)?;
                     std::io::copy(&mut f, &mut out)?;
                 }
                 out.flush()?;
             }
-            let remuxed = crate::subtitles::sync::find_ffmpeg_binary()
-                .map(|ff| hls::remux_stream_to_mp4(&ff, &raw_clone, &part_clone))
-                .unwrap_or(false);
-            if !remuxed {
-                retry_rename(&raw_clone, &part_clone)?;
+            if has_separate_audio_track {
+                let mut a_out = BufWriter::new(File::create(&audio_clone)?);
+                if has_audio_init {
+                    let a_init_p = stage_clone.join("ainit.bin");
+                    if a_init_p.exists() {
+                        let mut f = File::open(&a_init_p)?;
+                        std::io::copy(&mut f, &mut a_out)?;
+                    }
+                }
+                for idx in 0..audio_seg_count {
+                    let sp = stage_clone.join(format!("aseg_{idx:06}.bin"));
+                    let mut f = File::open(&sp)?;
+                    std::io::copy(&mut f, &mut a_out)?;
+                }
+                a_out.flush()?;
+            }
+
+            if want_audio_only {
+                let source_for_audio = if has_separate_audio_track {
+                    &audio_clone
+                } else {
+                    &raw_clone
+                };
+                let audio_target = stage_clone.join(format!("extracted.{audio_ext_owned}"));
+                let extracted = crate::subtitles::sync::find_ffmpeg_binary()
+                    .map(|ff| hls::extract_audio_to_file(&ff, source_for_audio, &audio_target))
+                    .unwrap_or(false);
+                if extracted {
+                    retry_rename(&audio_target, &part_clone)?;
+                } else {
+                    return Err(DebridError::Other(
+                        "Could not extract audio from this stream".into(),
+                    ));
+                }
+            } else if has_separate_audio_track {
+                let muxed = crate::subtitles::sync::find_ffmpeg_binary()
+                    .map(|ff| {
+                        hls::mux_video_audio_to_mp4(&ff, &raw_clone, &audio_clone, &part_clone)
+                    })
+                    .unwrap_or(false);
+                if !muxed {
+                    let remuxed = crate::subtitles::sync::find_ffmpeg_binary()
+                        .map(|ff| hls::remux_stream_to_mp4(&ff, &raw_clone, &part_clone))
+                        .unwrap_or(false);
+                    if !remuxed {
+                        retry_rename(&raw_clone, &part_clone)?;
+                    }
+                }
+            } else {
+                let remuxed = crate::subtitles::sync::find_ffmpeg_binary()
+                    .map(|ff| hls::remux_stream_to_mp4(&ff, &raw_clone, &part_clone))
+                    .unwrap_or(false);
+                if !remuxed {
+                    retry_rename(&raw_clone, &part_clone)?;
+                }
             }
             Ok(std::fs::metadata(&part_clone)?.len())
         })
@@ -4108,6 +4344,233 @@ impl DownloadManager {
 
         retry_rename(part_path, final_path)?;
         remove_dir_with_retry(&stage_dir).await;
+        self.mark_completed(task_id, final_size).await;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn execute_ytdlp_download(
+        &self,
+        task_id: &str,
+        task: &mut DownloadTask,
+        format_key: &str,
+        real_url: &str,
+        final_path: &Path,
+        mut stop_rx: watch::Receiver<StopSignal>,
+    ) -> Result<()> {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+
+        if ytdlp::find_ytdlp_binary().is_none()
+            || crate::subtitles::sync::find_ffmpeg_binary().is_none()
+        {
+            let _ = ytdlp::ensure_media_tools_ready(&self.inner.client, false).await;
+        }
+        let ytdlp_bin = ytdlp::find_ytdlp_binary().ok_or_else(|| {
+            DebridError::Other(
+                "Built-in media engine is still initializing — please retry in a moment.".into(),
+            )
+        })?;
+        let ffmpeg_bin = crate::subtitles::sync::find_ffmpeg_binary();
+
+        task.status = DownloadStatus::Downloading;
+        task.supports_range = true;
+        task.error = None;
+        task.waiting_for_network = false;
+        {
+            let mut map = self.inner.tasks.write().await;
+            if *stop_rx.borrow() != StopSignal::Running {
+                return Ok(());
+            }
+            if let Some(t) = map.get_mut(task_id) {
+                t.status = DownloadStatus::Downloading;
+                t.supports_range = true;
+                t.error = None;
+                t.waiting_for_network = false;
+                let _ = self.inner.storage.upsert_download(t);
+            } else {
+                return Ok(());
+            }
+        }
+        self.emit_snapshot().await;
+        self.record_event(
+            task_id,
+            "INFO",
+            format!("Starting media download (quality: {format_key})"),
+        );
+
+        let parent = final_path
+            .parent()
+            .unwrap_or_else(|| Path::new(&task.save_dir));
+        let stem = final_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("video");
+        let output_template = parent.join(format!("{stem}.%(ext)s"));
+
+        let mut cmd = tokio::process::Command::new(&ytdlp_bin);
+        cmd.args([
+            "--no-playlist",
+            "--newline",
+            "--continue",
+            "--no-mtime",
+            "--no-warnings",
+            "--progress-template",
+            "download:DRPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s",
+            "--print",
+            "after_move:DRFINAL|%(filepath)s",
+        ]);
+        if let Some(ref ff) = ffmpeg_bin {
+            if let Some(ff_dir) = ff.parent() {
+                cmd.arg("--ffmpeg-location").arg(ff_dir);
+            }
+        }
+        for arg in ytdlp::build_format_args(format_key, ffmpeg_bin.is_some()) {
+            cmd.arg(arg);
+        }
+        cmd.arg("-o")
+            .arg(&output_template)
+            .arg("--")
+            .arg(real_url)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true);
+        ytdlp::configure_hidden_tokio_cmd(&mut cmd);
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| DebridError::Other(format!("Failed to start media engine: {e}")))?;
+
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| DebridError::Other("Failed to capture media engine output".into()))?;
+        let stderr = child.stderr.take();
+
+        let stderr_handle = tokio::spawn(async move {
+            let mut lines_buf = Vec::<String>::new();
+            if let Some(err) = stderr {
+                let mut rdr = BufReader::new(err).lines();
+                while let Ok(Some(line)) = rdr.next_line().await {
+                    let t = line.trim().to_string();
+                    if !t.is_empty() {
+                        lines_buf.push(t);
+                        if lines_buf.len() > 12 {
+                            lines_buf.remove(0);
+                        }
+                    }
+                }
+            }
+            lines_buf
+        });
+
+        let mut reader = BufReader::new(stdout).lines();
+        let mut last_emit = Instant::now();
+        let mut reported_final_path: Option<PathBuf> = None;
+
+        loop {
+            tokio::select! {
+                _ = stop_rx.changed() => {
+                    if *stop_rx.borrow() != StopSignal::Running {
+                        let _ = child.kill().await;
+                        let _ = child.wait().await;
+                        let mut map = self.inner.tasks.write().await;
+                        if let Some(t) = map.get_mut(task_id) {
+                            t.speed_bytes_per_sec = 0;
+                            t.eta_seconds = None;
+                            let _ = self.inner.storage.upsert_download(t);
+                        }
+                        return Ok(());
+                    }
+                }
+                line_res = reader.next_line() => {
+                    match line_res {
+                        Ok(Some(line)) => {
+                            if let Some(fp) = line.trim().strip_prefix("DRFINAL|") {
+                                let p = PathBuf::from(fp.trim());
+                                if p.is_file() {
+                                    reported_final_path = Some(p);
+                                }
+                            } else if let Some((dl, total, speed, eta)) = ytdlp::parse_progress_line(&line) {
+                                let should_emit = last_emit.elapsed() >= Duration::from_millis(250);
+                                {
+                                    let mut map = self.inner.tasks.write().await;
+                                    if let Some(t) = map.get_mut(task_id) {
+                                        if dl > 0 {
+                                            t.downloaded_bytes = dl;
+                                        }
+                                        if total > 0 {
+                                            t.total_bytes = total.max(dl);
+                                        }
+                                        t.speed_bytes_per_sec = speed;
+                                        t.eta_seconds = eta;
+                                    }
+                                }
+                                if should_emit {
+                                    last_emit = Instant::now();
+                                    self.emit_snapshot().await;
+                                }
+                            }
+                        }
+                        Ok(None) => break,
+                        Err(_) => break,
+                    }
+                }
+            }
+        }
+
+        let status = child
+            .wait()
+            .await
+            .map_err(|e| DebridError::Other(format!("Media engine wait failed: {e}")))?;
+        let stderr_lines = stderr_handle.await.unwrap_or_default();
+
+        if *stop_rx.borrow() != StopSignal::Running {
+            return Ok(());
+        }
+
+        if !status.success() {
+            let reason = stderr_lines
+                .last()
+                .cloned()
+                .unwrap_or_else(|| format!("Media download exited with status {status}"));
+            return Err(DebridError::Other(reason));
+        }
+
+        let actual_path = reported_final_path
+            .filter(|p| p.is_file())
+            .or_else(|| final_path.is_file().then(|| final_path.to_path_buf()))
+            .or_else(|| {
+                // Fallback: locate `<stem>.*` written in `parent`
+                std::fs::read_dir(parent).ok().and_then(|rd| {
+                    rd.flatten()
+                        .map(|e| e.path())
+                        .find(|p| {
+                            p.is_file()
+                                && p.file_stem().and_then(|s| s.to_str()) == Some(stem)
+                                && !p
+                                    .extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| e.eq_ignore_ascii_case("part"))
+                        })
+                })
+            });
+
+        let final_size = if let Some(ref p) = actual_path {
+            let sz = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            let mut map = self.inner.tasks.write().await;
+            if let Some(t) = map.get_mut(task_id) {
+                t.file_path = p.to_string_lossy().to_string();
+                if let Some(fname) = p.file_name().and_then(|n| n.to_str()) {
+                    t.name = fname.to_string();
+                }
+                let _ = self.inner.storage.upsert_download(t);
+            }
+            sz
+        } else {
+            task.downloaded_bytes
+        };
+
         self.mark_completed(task_id, final_size).await;
         Ok(())
     }
@@ -4240,7 +4703,7 @@ impl DownloadManager {
 
         if !status.success() {
             return Err(DebridError::Other(
-                "FFmpeg could not download this HLS stream (it may be DRM-protected or expired)"
+                "Could not download this video stream (it may be protected or expired)"
                     .into(),
             ));
         }
@@ -7100,21 +7563,21 @@ mod tests {
 
     #[test]
     fn test_resolve_member_destination_preserves_subfolders_and_blocks_traversal() {
-        let pack_root = Path::new("E:/Downloads/Games/OpenArchive-Release-Pack");
+        let pack_root = Path::new("E:/Downloads/Games/OpenArchive-Pack");
 
-        // 1. Nested MD5 subfolder with matching top-level torrent folder deduplicated
+        // 1. MD5 subfolder with matching top-level torrent folder deduplicated
         let (dir1, name1) = resolve_member_destination(
             pack_root,
-            "OpenArchive-Release-Pack/MD5/QuickSFV.EXE",
-            Some("OpenArchive-Release-Pack"),
+            "OpenArchive-Pack/MD5/QuickSFV.EXE",
+            Some("OpenArchive-Pack"),
         );
         assert_eq!(dir1, pack_root.join("MD5"));
         assert_eq!(name1, "QuickSFV.EXE");
 
         let (dir2, name2) = resolve_member_destination(
             pack_root,
-            "OpenArchive-Release-Pack/MD5/pack-bins.md5",
-            Some("OpenArchive-Release-Pack"),
+            "OpenArchive-Pack/MD5/pack-bins.md5",
+            Some("OpenArchive-Pack"),
         );
         assert_eq!(dir2, pack_root.join("MD5"));
         assert_eq!(name2, "pack-bins.md5");
@@ -7122,8 +7585,8 @@ mod tests {
         // 2. Root-level file stays directly in pack_root
         let (dir3, name3) = resolve_member_destination(
             pack_root,
-            "OpenArchive-Release-Pack/Verify BIN files before installation.bat",
-            Some("OpenArchive-Release-Pack"),
+            "OpenArchive-Pack/Verify BIN files before installation.bat",
+            Some("OpenArchive-Pack"),
         );
         assert_eq!(dir3, pack_root);
         assert_eq!(name3, "Verify BIN files before installation.bat");
@@ -7132,7 +7595,7 @@ mod tests {
         let (dir4, name4) = resolve_member_destination(
             pack_root,
             "MD5/QuickSFV.ini",
-            Some("OpenArchive-Release-Pack"),
+            Some("OpenArchive-Pack"),
         );
         assert_eq!(dir4, pack_root.join("MD5"));
         assert_eq!(name4, "QuickSFV.ini");
@@ -7140,8 +7603,8 @@ mod tests {
         // 4. Real-Debrid leading slash + multi-level nested subdirectories
         let (dir5, name5) = resolve_member_destination(
             pack_root,
-            "/OpenArchive-Release-Pack/Data/Audio/en.pak",
-            Some("OpenArchive-Release-Pack"),
+            "/OpenArchive-Pack/Data/Audio/en.pak",
+            Some("OpenArchive-Pack"),
         );
         assert_eq!(dir5, pack_root.join("Data").join("Audio"));
         assert_eq!(name5, "en.pak");
@@ -7162,12 +7625,12 @@ mod tests {
     async fn test_enqueue_full_creates_nested_subfolder_and_preserves_pack_save_dir() {
         let dir = tempfile::tempdir().unwrap();
         let storage = Arc::new(Storage::open(&dir.path().join("db.sqlite")).unwrap());
-        let pack_dir = dir.path().join("OpenArchive-Release-Pack");
+        let pack_dir = dir.path().join("OpenArchive-Pack");
         let mut settings = AppSettings::default();
         settings.download_dir = dir.path().to_string_lossy().to_string();
         settings.auto_verify_integrity = true;
 
-        let md5_body = b"d41d8cd98f00b204e9800998ecf8427e *../fg-01.bin\r\n".to_vec();
+        let md5_body = b"d41d8cd98f00b204e9800998ecf8427e *../part-01.bin\r\n".to_vec();
         let expected_md5 = format!(
             "{:x}",
             <md5::Md5 as sha2::Digest>::digest(&md5_body)
@@ -7196,8 +7659,8 @@ mod tests {
                 }),
                 Some(false),
                 None,
-                Some("OpenArchive-Release-Pack/MD5/pack-bins.md5".into()),
-                Some("OpenArchive-Release-Pack".into()),
+                Some("OpenArchive-Pack/MD5/pack-bins.md5".into()),
+                Some("OpenArchive-Pack".into()),
                 Some(expected_md5.clone()),
             )
             .await
@@ -7370,8 +7833,8 @@ mod tests {
         let mgr = DownloadManager::new(storage, settings, Client::new(), None).unwrap();
         let task = mgr
             .enqueue_full(
-                format!("http://{addr}/fg-01.bin"),
-                Some("fg-01.bin".into()),
+                format!("http://{addr}/part-01.bin"),
+                Some("part-01.bin".into()),
                 None,
                 Some(DebridProviderKind::TorBox),
                 Some(8),
@@ -7513,12 +7976,12 @@ mod tests {
         settings.download_dir = dir.path().join("dl").to_string_lossy().to_string();
         std::fs::create_dir_all(&settings.download_dir).unwrap();
 
-        let good_payload = b"archive-pack-part-01-bin-valid-bytes-1234567890".to_vec();
+        let good_payload = b"openarchive-part-01-bin-valid-bytes-1234567890".to_vec();
         let good_md5 = format!("{:x}", <md5::Md5 as sha2::Digest>::digest(&good_payload));
         let bad_payload = b"corrupted-local-bytes-on-disk".to_vec();
 
-        let good_path = Path::new(&settings.download_dir).join("fg-01.bin");
-        let bad_path = Path::new(&settings.download_dir).join("fg-02.bin");
+        let good_path = Path::new(&settings.download_dir).join("part-01.bin");
+        let bad_path = Path::new(&settings.download_dir).join("part-02.bin");
         std::fs::write(&good_path, &good_payload).unwrap();
         std::fs::write(&bad_path, &bad_payload).unwrap();
 
@@ -7536,7 +7999,7 @@ mod tests {
                     provider: DebridProviderKind::TorBox,
                     account_id: acc_id,
                     kind,
-                    name: "OpenArchive-Release-Pack".into(),
+                    name: "OpenArchive-Pack".into(),
                     hash: None,
                     size: 1000,
                     progress: 100.0,
@@ -7552,16 +8015,16 @@ mod tests {
                     files: vec![
                         CloudFile {
                             id: "0".into(),
-                            name: "OpenArchive-Release-Pack/fg-01.bin".into(),
-                            short_name: "fg-01.bin".into(),
+                            name: "OpenArchive-Pack/part-01.bin".into(),
+                            short_name: "part-01.bin".into(),
                             size: 47,
                             direct_link: None,
                             md5: Some(md5_val),
                         },
                         CloudFile {
                             id: "1".into(),
-                            name: "OpenArchive-Release-Pack/fg-02.bin".into(),
-                            short_name: "fg-02.bin".into(),
+                            name: "OpenArchive-Pack/part-02.bin".into(),
+                            short_name: "part-02.bin".into(),
                             size: 29,
                             direct_link: None,
                             md5: Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into()),
@@ -7614,8 +8077,8 @@ mod tests {
             completed_at: Some(Utc::now().to_rfc3339()),
         };
 
-        let t_good = make_legacy_torbox_task("tb-good", "fg-01.bin", &good_path, "0");
-        let t_bad = make_legacy_torbox_task("tb-bad", "fg-02.bin", &bad_path, "1");
+        let t_good = make_legacy_torbox_task("tb-good", "part-01.bin", &good_path, "0");
+        let t_bad = make_legacy_torbox_task("tb-bad", "part-02.bin", &bad_path, "1");
         storage.upsert_download(&t_good).unwrap();
         storage.upsert_download(&t_bad).unwrap();
         {
@@ -7671,14 +8134,14 @@ mod tests {
             .map(|i| ((i * 19 + 7) % 251) as u8)
             .collect();
         let expected_md5 = format!("{:x}", <md5::Md5 as sha2::Digest>::digest(&payload));
-        let path = Path::new(&settings.download_dir).join("fg-01.bin");
+        let path = Path::new(&settings.download_dir).join("part-01.bin");
         std::fs::write(&path, &payload).unwrap();
 
         // Simulate a legacy stuck row with `integrity_status = "verifying"` left in SQLite!
         let stuck_task = DownloadTask {
             id: "fg-01-stuck".into(),
-            name: "fg-01.bin".into(),
-            url: "https://cdn.torbox.app/fg-01.bin".into(),
+            name: "part-01.bin".into(),
+            url: "https://cdn.torbox.app/part-01.bin".into(),
             save_dir: settings.download_dir.clone(),
             file_path: path.to_string_lossy().to_string(),
             total_bytes: payload.len() as u64,
@@ -7763,8 +8226,8 @@ mod tests {
                     created_at: None,
                     files: vec![CloudFile {
                         id: "0".into(),
-                        name: "Pack/fg-01.bin".into(),
-                        short_name: "fg-01.bin".into(),
+                        name: "Pack/part-01.bin".into(),
+                        short_name: "part-01.bin".into(),
                         size: payload_len,
                         direct_link: None,
                         md5: Some(md5_val),
@@ -7813,7 +8276,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("local_sidecar_verify.db");
         let storage = Arc::new(Storage::open(&db_path).unwrap());
-        let pack_dir = dir.path().join("OpenArchive-Release-Pack");
+        let pack_dir = dir.path().join("OpenArchive-Pack");
         let md5_dir = pack_dir.join("MD5");
         std::fs::create_dir_all(&md5_dir).unwrap();
 
@@ -7825,14 +8288,14 @@ mod tests {
         let bad_payload = b"fg-02-corrupted-bytes".to_vec();
         let expected_bad_md5 = "11112222333344445555666677778888".to_string();
 
-        let good_path = pack_dir.join("fg-01.bin");
-        let bad_path = pack_dir.join("fg-02.bin");
+        let good_path = pack_dir.join("part-01.bin");
+        let bad_path = pack_dir.join("part-02.bin");
         std::fs::write(&good_path, &good_payload).unwrap();
         std::fs::write(&bad_path, &bad_payload).unwrap();
         std::fs::write(
             md5_dir.join("pack-bins.md5"),
             format!(
-                "; QuickSFV checksum manifest\r\n{good_md5} *../fg-01.bin\r\n{expected_bad_md5} *../fg-02.bin\r\n"
+                "; QuickSFV checksum manifest\r\n{good_md5} *../part-01.bin\r\n{expected_bad_md5} *../part-02.bin\r\n"
             ),
         )
         .unwrap();
@@ -7845,7 +8308,7 @@ mod tests {
                     provider: DebridProviderKind::TorBox,
                     account_id: acc_id,
                     kind,
-                    name: "OpenArchive-Release-Pack".into(),
+                    name: "OpenArchive-Pack".into(),
                     hash: None,
                     size: 1000,
                     progress: 100.0,
@@ -7861,16 +8324,16 @@ mod tests {
                     files: vec![
                         CloudFile {
                             id: "0".into(),
-                            name: "OpenArchive-Release-Pack/fg-01.bin".into(),
-                            short_name: "fg-01.bin".into(),
+                            name: "OpenArchive-Pack/part-01.bin".into(),
+                            short_name: "part-01.bin".into(),
                             size: 31,
                             direct_link: None,
                             md5: None, // Real TorBox behavior on unzipped torrent files
                         },
                         CloudFile {
                             id: "1".into(),
-                            name: "OpenArchive-Release-Pack/fg-02.bin".into(),
-                            short_name: "fg-02.bin".into(),
+                            name: "OpenArchive-Pack/part-02.bin".into(),
+                            short_name: "part-02.bin".into(),
                             size: 21,
                             direct_link: None,
                             md5: None,
@@ -7923,8 +8386,8 @@ mod tests {
             completed_at: Some(Utc::now().to_rfc3339()),
         };
 
-        let t1 = make_task("tb-null-good", "fg-01.bin", &good_path, "0");
-        let t2 = make_task("tb-null-bad", "fg-02.bin", &bad_path, "1");
+        let t1 = make_task("tb-null-good", "part-01.bin", &good_path, "0");
+        let t2 = make_task("tb-null-bad", "part-02.bin", &bad_path, "1");
         storage.upsert_download(&t1).unwrap();
         storage.upsert_download(&t2).unwrap();
         {
@@ -7966,7 +8429,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("cloud_sidecar_verify.db");
         let storage = Arc::new(Storage::open(&db_path).unwrap());
-        let pack_dir = dir.path().join("OpenArchive-Release-Pack");
+        let pack_dir = dir.path().join("OpenArchive-Pack");
         std::fs::create_dir_all(&pack_dir).unwrap();
 
         let mut settings = AppSettings::default();
@@ -7978,13 +8441,13 @@ mod tests {
         let expected_bad_md5 = "deadbeefdeadbeefdeadbeefdeadbeef".to_string();
 
         // NOTE: No local .md5 file on disk! Must fetch MD5/pack-bins.md5 from cloud torrent on demand.
-        let good_path = pack_dir.join("fg-01.bin");
-        let bad_path = pack_dir.join("fg-02.bin");
+        let good_path = pack_dir.join("part-01.bin");
+        let bad_path = pack_dir.join("part-02.bin");
         std::fs::write(&good_path, &good_payload).unwrap();
         std::fs::write(&bad_path, &bad_payload).unwrap();
 
         let manifest_body = format!(
-            "; Generated by QuickSFV\r\n{good_md5} *../fg-01.bin\r\n{expected_bad_md5} *../fg-02.bin\r\n"
+            "; Generated by QuickSFV\r\n{good_md5} *../part-01.bin\r\n{expected_bad_md5} *../part-02.bin\r\n"
         );
         let manifest_len = manifest_body.len() as u64;
 
@@ -8033,7 +8496,7 @@ mod tests {
                     provider: DebridProviderKind::TorBox,
                     account_id: acc_id,
                     kind,
-                    name: "OpenArchive-Release-Pack".into(),
+                    name: "OpenArchive-Pack".into(),
                     hash: None,
                     size: 1000,
                     progress: 100.0,
@@ -8049,23 +8512,23 @@ mod tests {
                     files: vec![
                         CloudFile {
                             id: "0".into(),
-                            name: "OpenArchive-Release-Pack/fg-01.bin".into(),
-                            short_name: "fg-01.bin".into(),
+                            name: "OpenArchive-Pack/part-01.bin".into(),
+                            short_name: "part-01.bin".into(),
                             size: 38,
                             direct_link: None,
                             md5: None,
                         },
                         CloudFile {
                             id: "1".into(),
-                            name: "OpenArchive-Release-Pack/fg-02.bin".into(),
-                            short_name: "fg-02.bin".into(),
+                            name: "OpenArchive-Pack/part-02.bin".into(),
+                            short_name: "part-02.bin".into(),
                             size: 42,
                             direct_link: None,
                             md5: None,
                         },
                         CloudFile {
                             id: "8".into(),
-                            name: "OpenArchive-Release-Pack/MD5/pack-bins.md5".into(),
+                            name: "OpenArchive-Pack/MD5/pack-bins.md5".into(),
                             short_name: "pack-bins.md5".into(),
                             size: manifest_len,
                             direct_link: None,
@@ -8119,8 +8582,8 @@ mod tests {
             completed_at: Some(Utc::now().to_rfc3339()),
         };
 
-        let t1 = make_task("cloud-sc-good", "fg-01.bin", &good_path, "0");
-        let t2 = make_task("cloud-sc-bad", "fg-02.bin", &bad_path, "1");
+        let t1 = make_task("cloud-sc-good", "part-01.bin", &good_path, "0");
+        let t2 = make_task("cloud-sc-bad", "part-02.bin", &bad_path, "1");
         storage.upsert_download(&t1).unwrap();
         storage.upsert_download(&t2).unwrap();
         {

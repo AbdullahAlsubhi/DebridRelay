@@ -1,6 +1,8 @@
 pub mod android_bridge;
 pub mod browser_bridge;
 mod commands;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod native_host;
 
 #[cfg(not(target_os = "android"))]
 use std::io::Write;
@@ -878,6 +880,19 @@ fn migrate_legacy_data_dir(app_data: &Path, log_path: &Path) {
             browser_bridge::spawn_bridge(app.handle().clone(), bridge_state);
 
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            {
+                let bg_app = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+                    if let Some(eng) = bg_app.try_state::<AppEngine>() {
+                        if let Err(e) = eng.ensure_media_tools_ready(true).await {
+                            tracing::warn!("Background media engine check warning: {e}");
+                        }
+                    }
+                });
+            }
+
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Err(e) = setup_system_tray(app) {
                 log_line(&setup_log, &format!("System tray init warning: {e}"));
             }
@@ -974,6 +989,10 @@ fn migrate_legacy_data_dir(app_data: &Path, log_path: &Path) {
             commands::sync_subtitles_to_reference,
             commands::restore_subtitle_backup,
             commands::check_ffmpeg_available,
+            commands::get_ytdlp_status,
+            commands::install_ytdlp,
+            commands::probe_media_url,
+            commands::enqueue_ytdlp_download,
             commands::reveal_in_folder,
             commands::open_file_path,
             commands::stream_url,

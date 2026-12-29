@@ -10,6 +10,7 @@ import type {
   AppSettings,
   BrowserBridgeStatus,
   BrowserCapturedEvent,
+  BrowserConfirmDownloadEvent,
   BrowserPairRequestEvent,
   ChecksumResult,
   CloudItem,
@@ -48,6 +49,8 @@ import type {
   UserAccountInfo,
   WatchCheckSummary,
   WatchItem,
+  YtdlpMediaInfo,
+  YtdlpStatus,
 } from "../types";
 
 export const api = {
@@ -259,6 +262,7 @@ export const api = {
     saveDir?: string | null;
     connections?: number | null;
     fetchSubtitles?: boolean | null;
+    headers?: Record<string, string> | null;
   }) =>
     invoke<DownloadTask>("enqueue_direct_download", {
       url: params.url,
@@ -266,6 +270,7 @@ export const api = {
       saveDir: params.saveDir ?? null,
       connections: params.connections ?? null,
       fetchSubtitles: params.fetchSubtitles ?? null,
+      headers: params.headers ?? null,
     }),
   getDownloadsSnapshot: () =>
     invoke<DownloadsSnapshot>("get_downloads_snapshot"),
@@ -311,6 +316,25 @@ export const api = {
   restoreSubtitleBackup: (subPath: string) =>
     invoke<string>("restore_subtitle_backup", { subPath }),
   checkFfmpegAvailable: () => invoke<boolean>("check_ffmpeg_available"),
+  getYtdlpStatus: () => invoke<YtdlpStatus>("get_ytdlp_status"),
+  installYtdlp: () => invoke<YtdlpStatus>("install_ytdlp"),
+  probeMediaUrl: (url: string) => invoke<YtdlpMediaInfo>("probe_media_url", { url }),
+  enqueueYtdlpDownload: (args: {
+    url: string;
+    title?: string | null;
+    formatKey: string;
+    ext?: string | null;
+    saveDir?: string | null;
+    fetchSubtitles?: boolean;
+  }) =>
+    invoke<DownloadTask>("enqueue_ytdlp_download", {
+      url: args.url,
+      title: args.title ?? null,
+      formatKey: args.formatKey,
+      ext: args.ext ?? null,
+      saveDir: args.saveDir ?? null,
+      fetchSubtitles: args.fetchSubtitles ?? null,
+    }),
 
   onDownloadsUpdate: (
     handler: (snapshot: DownloadsSnapshot) => void
@@ -395,10 +419,16 @@ export const api = {
     handler: (evt: BrowserCapturedEvent) => void
   ): Promise<UnlistenFn> =>
     listen<BrowserCapturedEvent>("browser:captured", (e) => handler(e.payload)),
+  onBrowserConfirmDownload: (
+    handler: (evt: BrowserConfirmDownloadEvent) => void
+  ): Promise<UnlistenFn> =>
+    listen<BrowserConfirmDownloadEvent>("browser:confirm-download", (e) => handler(e.payload)),
   onBrowserPairRequest: (
     handler: (evt: BrowserPairRequestEvent) => void
   ): Promise<UnlistenFn> =>
     listen<BrowserPairRequestEvent>("browser:pair-request", (e) => handler(e.payload)),
+  onBrowserNavigateTab: (handler: (tab: string) => void): Promise<UnlistenFn> =>
+    listen<string>("browser:navigate-tab", (e) => handler(e.payload)),
   respondBrowserPairRequest: (requestId: string, approve: boolean) =>
     invoke<boolean>("respond_browser_pair_request", { requestId, approve }),
   getAutostartEnabled: () => invoke<boolean>("get_autostart_enabled"),

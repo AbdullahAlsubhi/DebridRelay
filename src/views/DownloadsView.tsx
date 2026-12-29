@@ -63,6 +63,8 @@ import { COUNT_DOWNLOADS, COUNT_ITEMS, formatPlural, useI18n, type TranslationKe
 
 interface DownloadsViewProps {
   snapshot: DownloadsSnapshot;
+  unopenedIds?: Set<string>;
+  onMarkOpened?: (id: string) => void;
   speedUnit: SpeedUnit;
   maxConcurrent: number;
   defaultDownloadDir?: string;
@@ -402,6 +404,8 @@ function statusColor(status: DownloadStatus) {
 
 export const DownloadsView = memo(function DownloadsView({
   snapshot,
+  unopenedIds,
+  onMarkOpened,
   speedUnit,
   maxConcurrent,
   defaultDownloadDir = "",
@@ -1271,6 +1275,7 @@ export const DownloadsView = memo(function DownloadsView({
         task={task}
         compact={isCompact}
         reserveChevronSlot={reserveChevronSlot}
+        unopened={task.status === "completed" && Boolean(unopenedIds?.has(task.id))}
         selected={selectedId === task.id}
         checked={checkedIds.has(task.id)}
         onToggleCheck={(shift) => toggleCheckTask(task.id, shift, scopeIds)}
@@ -1328,9 +1333,10 @@ export const DownloadsView = memo(function DownloadsView({
           wrap(() => api.removeDownload(task.id, false), t("toast.removeFailed"))
         }
         onDeleteFromDevice={() => setDeleteTarget(task)}
-        onOpenFile={() =>
-          wrap(() => api.openFilePath(task.file_path), t("toast.openFileFailed"))
-        }
+        onOpenFile={() => {
+          onMarkOpened?.(task.id);
+          wrap(() => api.openFilePath(task.file_path), t("toast.openFileFailed"));
+        }}
         onRevealFolder={() =>
           wrap(() => api.revealInFolder(task.file_path), t("toast.openFolderFailed"))
         }
@@ -1350,6 +1356,9 @@ export const DownloadsView = memo(function DownloadsView({
     const childIds = entry.tasks.map((x) => x.id);
     const allChecked = childIds.length > 0 && childIds.every((id) => checkedIds.has(id));
     const someChecked = !allChecked && childIds.some((id) => checkedIds.has(id));
+    const hasUnopened = entry.tasks.some(
+      (x) => x.status === "completed" && Boolean(unopenedIds?.has(x.id))
+    );
     const expanded = expandedPacks.has(entry.key);
     return (
       <DownloadPackCard
@@ -1357,6 +1366,7 @@ export const DownloadsView = memo(function DownloadsView({
         group={entry}
         compact={isCompact}
         expanded={expanded}
+        hasUnopened={hasUnopened}
         allChecked={allChecked}
         someChecked={someChecked}
         confirmDelete={confirmPackDeleteKey === entry.key}
@@ -1774,6 +1784,7 @@ export const DownloadsView = memo(function DownloadsView({
                     key={task.id}
                     task={task}
                     compact={isCompact}
+                    unopened={task.status === "completed" && Boolean(unopenedIds?.has(task.id))}
                     selected={selectedId === task.id}
                     checked={checkedIds.has(task.id)}
                     onToggleCheck={(shift) => toggleCheckTask(task.id, shift, groupIds)}
@@ -1819,9 +1830,10 @@ export const DownloadsView = memo(function DownloadsView({
                       wrap(() => api.removeDownload(task.id, false), t("toast.removeFailed"))
                     }
                     onDeleteFromDevice={() => setDeleteTarget(task)}
-                    onOpenFile={() =>
-                      wrap(() => api.openFilePath(task.file_path), t("toast.openFileFailed"))
-                    }
+                    onOpenFile={() => {
+                      onMarkOpened?.(task.id);
+                      wrap(() => api.openFilePath(task.file_path), t("toast.openFileFailed"));
+                    }}
                     onRevealFolder={() =>
                       wrap(() => api.revealInFolder(task.file_path), t("toast.openFolderFailed"))
                     }
@@ -2084,6 +2096,7 @@ export const DownloadsView = memo(function DownloadsView({
 interface DownloadCardProps {
   task: DownloadTask;
   compact?: boolean;
+  unopened?: boolean;
   selected?: boolean;
   checked?: boolean;
   onToggleCheck?: (shiftKey: boolean) => void;
@@ -2119,6 +2132,7 @@ interface DownloadCardProps {
 const DownloadCard = memo(function DownloadCard({
   task,
   compact = false,
+  unopened = false,
   selected = false,
   checked = false,
   onToggleCheck,
@@ -2193,7 +2207,9 @@ const DownloadCard = memo(function DownloadCard({
           isDragging
             ? "opacity-35 bg-[#E78A4E]/[0.08]"
             : checked
-            ? "bg-[#E78A4E]/[0.1]"
+            ? "bg-[#E78A4E]/[0.14]"
+            : unopened
+            ? "bg-[#E78A4E]/[0.10] hover:bg-[#E78A4E]/[0.15] before:content-[''] before:absolute before:inset-y-1 before:start-0 before:w-[3px] before:rounded-full before:bg-[#E78A4E]"
             : selected
             ? "bg-white/[0.05]"
             : "hover:bg-white/[0.035]"
@@ -2304,6 +2320,12 @@ const DownloadCard = memo(function DownloadCard({
           >
             {task.name}
           </button>
+          {unopened && (
+            <span
+              aria-hidden="true"
+              className="h-1.5 w-1.5 rounded-full bg-[#E78A4E] shrink-0"
+            />
+          )}
           {task.status === "completed" && integrityStatus === "verified" && (
             <span
               title={
@@ -2448,7 +2470,7 @@ const DownloadCard = memo(function DownloadCard({
               type="button"
               onClick={onOpenSubs}
               title={t("downloads.subsAndSyncTitle")}
-              className="hidden md:inline-flex rounded p-1 text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+              className="hidden md:inline-flex rounded p-1 text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer"
             >
               <Subtitles className="h-3 w-3" />
             </button>
@@ -2537,6 +2559,8 @@ const DownloadCard = memo(function DownloadCard({
           ? "opacity-35 scale-[0.99] border-dashed border-[#E78A4E]/60 bg-[#111622]"
           : checked
           ? "border-[#E78A4E]/55 bg-[#E78A4E]/[0.07]"
+          : unopened
+          ? "border-[#E78A4E]/50 bg-[#E78A4E]/[0.07] hover:border-[#E78A4E]/70"
           : selected
           ? "border-[#E78A4E]/45 bg-[#111622]"
           : "border-white/[0.07] bg-[#111622] hover:border-[#D4BE98]/20"
@@ -2849,7 +2873,7 @@ const DownloadCard = memo(function DownloadCard({
             <button
               onClick={onOpenSubs}
               title={t("downloads.subsAndSyncTitle")}
-              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1.5 text-xs font-medium text-amber-200 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.09] px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
             >
               <Subtitles className="h-3.5 w-3.5" />
               <span>{t("downloads.subsAndSync")}</span>
@@ -3029,6 +3053,7 @@ interface DownloadPackCardProps {
   group: DownloadPackGroup;
   compact: boolean;
   expanded: boolean;
+  hasUnopened?: boolean;
   allChecked: boolean;
   someChecked: boolean;
   confirmDelete: boolean;
@@ -3048,6 +3073,7 @@ const DownloadPackCard = memo(function DownloadPackCard({
   group,
   compact,
   expanded,
+  hasUnopened = false,
   allChecked,
   someChecked,
   confirmDelete,
@@ -3091,7 +3117,9 @@ const DownloadPackCard = memo(function DownloadPackCard({
           onClick={onToggleExpand}
           className={`group relative flex items-center gap-2 px-2.5 py-2 text-xs transition-colors cursor-pointer ${
             allChecked
-              ? "bg-[#E78A4E]/[0.1]"
+              ? "bg-[#E78A4E]/[0.14]"
+              : hasUnopened
+              ? "bg-[#E78A4E]/[0.09] hover:bg-[#E78A4E]/[0.14] before:content-[''] before:absolute before:inset-y-1 before:start-0 before:w-[3px] before:rounded-full before:bg-[#E78A4E]"
               : expanded
               ? "bg-white/[0.045]"
               : "hover:bg-white/[0.035]"
@@ -3153,6 +3181,9 @@ const DownloadPackCard = memo(function DownloadPackCard({
             <span dir="auto" title={group.title} className="text-xs font-semibold text-white truncate">
               {group.title}
             </span>
+            {hasUnopened && (
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#E78A4E] shrink-0" />
+            )}
             <span className="inline-flex items-center rounded-md border border-white/[0.09] bg-white/[0.04] px-1.5 py-0 text-[10px] font-medium text-slate-400 shrink-0 tabular-nums">
               {filesPill}
             </span>
@@ -3334,6 +3365,8 @@ const DownloadPackCard = memo(function DownloadPackCard({
       className={`rounded-xl border transition-all overflow-hidden ${
         allChecked
           ? "border-[#E78A4E]/55 bg-[#E78A4E]/[0.05]"
+          : hasUnopened
+          ? "border-[#E78A4E]/50 bg-[#E78A4E]/[0.07]"
           : expanded
           ? "border-[#E78A4E]/35 bg-[#111622]"
           : "border-white/[0.08] bg-[#111622] hover:border-white/[0.15]"

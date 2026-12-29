@@ -43,7 +43,8 @@ jobs:
             libssl-dev \
             patchelf \
             rpm \
-            libfuse2
+            libfuse2 \
+            zsync
 
       - uses: actions/setup-node@v4
         with:
@@ -65,6 +66,34 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: 1
         run: npx tauri build ${{ matrix.args }}
 
+      - name: Embed AppImage update metadata & generate zsync
+        if: matrix.platform == 'ubuntu-22.04'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        shell: bash
+        run: |
+          set -euo pipefail
+          APPIMAGE=$(ls target/release/bundle/appimage/*.AppImage | head -n 1)
+          test -f "$APPIMAGE"
+          APPIMAGE_ABS=$(realpath "$APPIMAGE")
+          APPIMAGE_DIR=$(dirname "$APPIMAGE_ABS")
+          APPIMAGE_BASE=$(basename "$APPIMAGE_ABS")
+
+          WORK=$(mktemp -d)
+          curl -fsSL -o "$WORK/appimagetool.AppImage" \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$WORK/appimagetool.AppImage"
+
+          (cd "$WORK" && "$APPIMAGE_ABS" --appimage-extract >/dev/null)
+          test -d "$WORK/squashfs-root"
+
+          UPD_INFO="gh-releases-zsync|AbdullahAlsubhi|DebridRelay|latest|DebridRelay_*_amd64.AppImage.zsync"
+          (cd "$APPIMAGE_DIR" && ARCH=x86_64 "$WORK/appimagetool.AppImage" -u "$UPD_INFO" "$WORK/squashfs-root" "$APPIMAGE_BASE")
+
+          ls -lh "$APPIMAGE_DIR/${APPIMAGE_BASE}"*
+          test -f "${APPIMAGE_ABS}.zsync"
+          rm -rf "$WORK"
+
       - name: Stage desktop release assets
         shell: bash
         run: |
@@ -75,6 +104,7 @@ jobs:
             target/release/bundle/nsis/*.exe \
             target/release/bundle/msi/*.msi \
             target/release/bundle/appimage/*.AppImage \
+            target/release/bundle/appimage/*.AppImage.zsync \
             target/release/bundle/deb/*.deb \
             target/release/bundle/rpm/*.rpm; do
             cp "$f" release-assets/
@@ -202,7 +232,7 @@ jobs:
         run: |
           set -euo pipefail
           EXT_VER=$(node -p "require('./browser-extension/manifest.json').version")
-          COMMON_FILES=(background.js content.js popup.html popup.css popup.js icons)
+          COMMON_FILES=(background.js media-hook.js page.js content.js popup.html popup.css popup.js icons)
           for TARGET in chromium firefox; do
             STAGE="$RUNNER_TEMP/ext-$TARGET"
             rm -rf "$STAGE"
@@ -241,15 +271,17 @@ jobs:
           Prebuilt binaries for **Windows**, **Linux**, **Android**, and the companion **Browser Extension**:
 
           - **Windows:** `*_x64-setup.exe` (NSIS installer) or `*_x64_en-US.msi`
-          - **Linux:** `*.AppImage`, `*.deb` (Debian/Ubuntu), or `*.rpm` (Fedora/RHEL/openSUSE)
+          - **Linux:** `*.AppImage` (with embedded `AppImageUpdate` `.zsync` delta metadata), `*.deb` (Debian/Ubuntu), or `*.rpm` (Fedora/RHEL/openSUSE)
           - **Android:** `*_android_arm64-v8a.apk` (Android 7.0+ / arm64-v8a)
-          - **Browser Extension (Free):** `DebridRelay-Extension-Edge-Chrome-*.zip` (Brave / Edge / Chrome) & `DebridRelay-Extension-Firefox-*.zip` (Firefox)
+          - **Browser Extension v2.0.0 (Free):** [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) · `DebridRelay-Extension-Edge-Chrome-*.zip` & `DebridRelay-Extension-Firefox-*.zip`
           - **Verification:** `SHA256SUMS.txt`
 
-          ### Highlights in v0.14.4
-          - **Home & Downloads UI Polish:** Matched the **Subs for Local Video** header button style to **+ Add Direct URL**, made the **Current Downloads** icon on Home muted grey when idle (turning accent-colored while actively downloading), replaced the **Ready in Debrid Cloud** Zap icon with a muted **Cloud** icon, shortened the Downloads heading to **Downloads**, muted the **Sort** icon, and aligned **Web/TorBox** badges and trailing action icons (`Verify`, `Folder`, `Remove`, `Delete`) into straight vertical columns in Compact view
-          - **Periodic Background Update Rechecks:** Re-checks for new releases automatically when returning to the app from system tray or Android background (throttled to every 4 hours)
-          - **Includes Everything from v0.14.2:** Native UTF-16 Windows NSIS in-app updater (zero PowerShell dependency), automatic startup update checks on fresh installs, and 1-click browser extension pairing
+          ### Highlights in v0.14.5
+          - **Zero-Click Browser Integration v2.0.0:** Native Messaging auto-connect (no token setup, auto-launches DebridRelay when closed), Alt+Click bypass, 1-click magnet handoff, single-screen popup with browser-only download tracking, and working **Pause / Skip** site controls
+          - **Per-Video Floating Downloader & Multi-Quality Picker:** Binds each web `<video>` player to its exact stream across multi-video feeds, remembers minimized logo state across pages, offers 1-click **Video (MP4)**, **Audio Only (MP3)**, and **More qualities** resolution selection, and muxes multi-track HLS video + audio over 8 parallel Rust connections
+          - **Built-In Video & Audio Downloader + Smart Search Bar:** Paste any video URL, magnet URI, `.torrent` link, hoster link, or direct URL directly into **Search** or **Quick Add** — auto-detects the link type and lets you choose resolution (`4K`, `1080p`, `720p`, `480p`) or **Audio Only (MP3 / M4A)** with zero manual setup
+          - **Save Location Prompt, Duplicate Protection & New-File Highlight:** Prompts where to save on every download (including browser downloads, with "Don't ask again"), warns before re-downloading existing files with 1-click **Open Existing File**, highlights newly finished downloads until opened or app close, and matches Subtitles icon styling to other row actions
+          - **Linux AppImageUpdate Support:** Embedded `gh-releases-zsync` update metadata and `.AppImage.zsync` published alongside every AppImage release
 
           ### Quick Install
           **Windows (PowerShell):**

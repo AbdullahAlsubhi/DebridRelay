@@ -14,6 +14,9 @@
   <a href="https://x.com/DebridRelay">
     <img src="https://img.shields.io/badge/TWITTER_%2F_X-%40DebridRelay-151518?style=for-the-badge&logo=x&logoColor=EAE0CC&labelColor=151518" alt="Follow @DebridRelay on X" />
   </a>
+  <a href="https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja">
+    <img src="https://img.shields.io/badge/EXTENSION-CHROME_WEB_STORE-151518?style=for-the-badge&logo=googlechrome&logoColor=E78A4E&labelColor=151518" alt="Install DebridRelay Browser Extension on Chrome Web Store" />
+  </a>
   <a href="#quick-install">
     <img src="https://img.shields.io/badge/INSTALL-1--LINE-151518?style=for-the-badge&logo=windowsterminal&logoColor=E78A4E&labelColor=151518" alt="Quick Install" />
   </a>
@@ -63,8 +66,9 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
 | Platform | Packages | Download |
 |---|---|---|
 | **Windows (x64)** | NSIS Installer (`*-setup.exe`) · MSI (`*.msi`) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
-| **Linux (x86_64)** | `*.AppImage` · `*.deb` (Debian/Ubuntu) · `*.rpm` (Fedora/RHEL/openSUSE) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
+| **Linux (x86_64)** | `*.AppImage` (with `.zsync` AppImageUpdate support) · `*.deb` · `*.rpm` | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Android (arm64-v8a)** | Signed `*_android_arm64-v8a.apk` (Android 7.0+) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
+| **Browser Extension** | Chrome · Brave · Edge · Opera · Vivaldi · Firefox | [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) · [Extension ZIPs](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Verification** | `SHA256SUMS.txt` | [Checksums](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 
 ---
@@ -124,26 +128,29 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
     - Connect custom **Torznab** endpoints (**Jackett / Prowlarr**) with automatic local server detection.
 - **32-Connection Segmented Rust Download Engine**
   - Parallel HTTP `206 Partial Content` downloader (1–32 connections, dynamic work-stealing, NTFS sparse allocation on Windows, 64-byte resume overlap verification, and single-flight pause/resume safety).
-  - SQLite-persisted byte-exact **Pause &amp; Resume** across restarts, automatic Debrid link refresh on expiry, drag-and-drop queue ordering, **One-by-one** sequential mode, **Compact list** &amp; **Cards** view density, collapsible multi-file packs that preserve nested subfolders (`MD5/`, etc.), completion timestamps, click-filename-to-open, global GCRA speed cap, resumable multi-connection ZIP64 packing, optional HatchZip archive extraction, and post-download Sleep/Shutdown actions.
+  - SQLite-persisted byte-exact **Pause &amp; Resume** across restarts, automatic Debrid link refresh on expiry, drag-and-drop queue ordering, **One-by-one** sequential mode, **Compact list** &amp; **Cards** view density, collapsible multi-file packs that preserve nested subfolders (`MD5/`, etc.), completion timestamps, click-filename-to-open, unopened new-download highlighting, **Save Location** prompt (with "Don't ask again"), **Duplicate Download** warning with 1-click **Open Existing File**, global GCRA speed cap, resumable multi-connection ZIP64 packing, optional HatchZip archive extraction, and post-download Sleep/Shutdown actions.
+- **Built-In Video &amp; Audio Downloader + Smart Link Auto-Detection**
+  - Paste any video link, magnet URI, `.torrent` URL, hoster link, or direct file URL directly into **Search** or **Quick Add** — DebridRelay automatically detects the link type and routes it straight to download instead of running a text search.
+  - Choose resolution (`4K`, `1440p`, `1080p`, `720p`, `480p`) or **Audio Only (MP3 / M4A)** with built-in automatic media provisioning — zero extra manual installations required.
 - **Built-In File Integrity &amp; Sidecar Checksum Verification**
   - Verify completed downloads against provider MD5 digests or local and on-demand cloud sidecar checksum manifests (`.md5`, `.sha256`, `.sha1`, including nested `MD5/` manifests) with single-flight hashing, per-pack sidecar caching, and an optional auto-verify setting.
-- **Browser Integration &amp; HLS Stream Capture (Desktop)**
-  - Local loopback (`127.0.0.1`) companion extension for Chrome, Edge, Brave, and Firefox that hands browser downloads and HLS (`.m3u8`) / direct web videos straight to DebridRelay with authenticated session cookies and referrer headers, backed by 1-click pairing inside the desktop app. See [PRIVACY.md](PRIVACY.md).
+- **Zero-Click Browser Integration &amp; Per-Video Floating Downloader (Desktop)**
+  - Official [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) companion extension (for Chrome, Brave, Edge, Opera, and Vivaldi) plus Firefox build, using native messaging auto-connect (no token setup, auto-launches DebridRelay when closed) with loopback fallback.
+  - Intercepts browser downloads with authenticated cookies/headers, supports **Alt + Click** bypass and 1-click magnet links, **Pause / Skip** per site, and a draggable, minimizable floating video button that binds to each web `<video>` player with **Video (MP4)**, **Audio Only (MP3)**, and **More qualities** multi-resolution HLS capture over 8 parallel Rust connections. See [PRIVACY.md](PRIVACY.md).
 - **Subtitle Fetch &amp; Audio AutoSync**
-  - Multi-language subtitle lookup, backup/restore, manual timing offset, and optional audio-VAD subtitle auto-sync when system **FFmpeg** is installed.
+  - Multi-language subtitle lookup, backup/restore, manual timing offset, and built-in audio-VAD subtitle auto-sync.
 - **8 Built-In Languages (Full Arabic RTL) &amp; 12 Dark Themes + Custom Theme**
   - Native support for English, **العربية** (full right-to-left layout), Español, Русский, Français, Deutsch, Português, and Türkçe.
   - Ships with **Matte Graphite** as the default theme plus **11 additional dark presets** (True OLED Black, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro, Tokyo Night, Solarized Dark, and Vesper) and a **Custom Theme** color editor.
 - **Cross-Platform &amp; Seamless In-App Updates**
-  - **Windows** (`x64` NSIS / MSI), **Linux** (`AppImage` / `.deb` / `.rpm` with native `mpv`/`vlc`, Wayland/X11 clipboard, `systemctl`, XDG handlers), and **Android** (`arm64-v8a` APK with foreground download service and adaptive icons).
-  - Built-in release checks with **1-click in-place upgrades** (Windows silent `/S /UPDATE`, Linux AppImage atomic swap, and signed Android APK updates) and responsive scaling up to 1440p / 4K fullscreen displays.
+  - **Windows** (`x64` NSIS / MSI), **Linux** (`AppImage` with embedded `AppImageUpdate` `.zsync` delta metadata, `.deb`, and `.rpm` with native `mpv`/`vlc`, Wayland/X11 clipboard, `systemctl`, XDG handlers), and **Android** (`arm64-v8a` APK with foreground download service and adaptive icons).
+  - Built-in release checks (with periodic background checks on resume) and **1-click in-place upgrades** (Windows silent `/S /UPDATE`, Linux AppImage atomic swap + `AppImageUpdate` `.zsync`, and signed Android APK updates).
 
 ---
 
 ## Optional System Dependencies
 
 - **Python 3** *(optional, Desktop only — for running user-installed qBittorrent-compatible `.py` search plugins)*: Install from [python.org](https://www.python.org/downloads/) or via `winget install Python.Python.3.13` / `sudo apt install python3`. Not needed if you use **Torznab (Jackett / Prowlarr)**.
-- **FFmpeg** *(optional — for audio-based subtitle AutoSync)*: Install via `winget install Gyan.FFmpeg`, `sudo apt install ffmpeg`, or `sudo pacman -S ffmpeg`; DebridRelay detects it automatically from `PATH`.
 - **HatchZip** *(optional — for low-disk-space in-place archive extraction)*: Available at [hatchzip.dev](https://hatchzip.dev).
 
 ---

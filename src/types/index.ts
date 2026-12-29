@@ -482,6 +482,13 @@ export interface BrowserCapturedEvent {
   host: string | null;
 }
 
+export interface BrowserConfirmDownloadEvent {
+  url: string;
+  filename: string | null;
+  file_size: number | null;
+  headers: Record<string, string> | null;
+}
+
 export interface BrowserPairRequestEvent {
   request_id: string;
   browser: string;
@@ -546,4 +553,29 @@ export interface LocalTorznabCandidate {
   url: string;
   suggested_torznab_url: string;
   reachable: boolean;
+}
+
+export interface YtdlpStatus {
+  available: boolean;
+  path: string | null;
+  ffmpeg_available: boolean;
+}
+
+export interface YtdlpFormatPreset {
+  key: string;
+  label: string;
+  ext: string;
+  height: number | null;
+  approx_bytes: number | null;
+  is_audio_only: boolean;
+}
+
+export interface YtdlpMediaInfo {
+  title: string;
+  uploader: string | null;
+  duration_seconds: number | null;
+  thumbnail: string | null;
+  webpage_url: string;
+  extractor: string | null;
+  presets: YtdlpFormatPreset[];
 }

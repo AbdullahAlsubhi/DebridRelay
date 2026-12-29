@@ -312,8 +312,8 @@ export const SettingsView = memo(function SettingsView({
   const [idxUrl, setIdxUrl] = useState("");
   const [idxKey, setIdxKey] = useState("");
 
-  // Updates & FFmpeg status
-  const [ffmpegReady, setFfmpegReady] = useState<boolean | null>(null);
+  // Updates & built-in media engine status
+  const [mediaEngineReady, setMediaEngineReady] = useState<boolean | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(
     initialUpdateResult
@@ -383,8 +383,26 @@ export const SettingsView = memo(function SettingsView({
   );
 
   useEffect(() => {
+    if (isAndroid || mediaEngineReady !== false) return;
+    const id = window.setInterval(() => {
+      api
+        .getYtdlpStatus()
+        .then((st) => {
+          if (st.available && st.ffmpeg_available) {
+            setMediaEngineReady(true);
+          }
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [isAndroid, mediaEngineReady]);
+
+  useEffect(() => {
     api.listCustomIndexers().then(setIndexers).catch(() => {});
-    api.checkFfmpegAvailable().then(setFfmpegReady).catch(() => setFfmpegReady(false));
+    api
+      .getYtdlpStatus()
+      .then((st) => setMediaEngineReady(Boolean(st.available && st.ffmpeg_available)))
+      .catch(() => setMediaEngineReady(false));
     api
       .getHatchZipStatus()
       .then(setHatchStatus)
@@ -1630,6 +1648,18 @@ export const SettingsView = memo(function SettingsView({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={() =>
+                        api.openExternalUrl(
+                          "https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja"
+                        )
+                      }
+                      className={btnPrimaryCls}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Chrome Web Store</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={async () => {
                         try {
                           const p = await api.openBrowserExtensionFolder(false);
@@ -1639,7 +1669,7 @@ export const SettingsView = memo(function SettingsView({
                           onNotify("error", t("toast.openFolderFailed"), String(e));
                         }
                       }}
-                      className={btnPrimaryCls}
+                      className={btnGhostCls}
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
                       <span>{t("settings.browserExtOpenChromium")}</span>
@@ -2284,15 +2314,15 @@ export const SettingsView = memo(function SettingsView({
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-[#99896E]">
                     {t("settings.updates")}
                   </span>
-                  {!isAndroid && ffmpegReady !== null && (
+                  {!isAndroid && mediaEngineReady !== null && (
                     <span
                       className={`rounded border px-2 py-0.5 text-[10px] font-medium ${
-                        ffmpegReady
+                        mediaEngineReady
                           ? "border-[#E78A4E]/30 bg-[#E78A4E]/10 text-[#E78A4E]"
-                          : "border-[#D86F5B]/35 bg-[#D86F5B]/10 text-[#EBB8AD]"
+                          : "border-white/[0.12] bg-white/[0.04] text-[#D4BE98]"
                       }`}
                     >
-                      {ffmpegReady ? t("settings.ffmpegReady") : t("settings.ffmpegMissing")}
+                      {mediaEngineReady ? t("settings.ffmpegReady") : t("settings.ffmpegMissing")}
                     </span>
                   )}
                 </div>

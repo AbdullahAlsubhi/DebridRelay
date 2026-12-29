@@ -3,7 +3,8 @@ import { Download, Loader2, Plug, ShieldAlert, X } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { ToastContainer } from "./components/ToastContainer";
 import { FilePickerModal } from "./components/FilePickerModal";
-import { QuickAddModal } from "./components/QuickAddModal";
+import { QuickAddModal, type QuickAddPrefill } from "./components/QuickAddModal";
+import { classifySmartInput, type SmartLinkMatch } from "./lib/smartLink";
 import {
   SaveLocationModal,
   looksLikeVideoItem,
@@ -44,9 +45,11 @@ import {
 import type {
   AccountView,
   AppSettings,
+  BrowserConfirmDownloadEvent,
   BrowserPairRequestEvent,
   ClipboardMatch,
   CloudItem,
+  DownloadTask,
   DownloadsSnapshot,
   ExternalIntake,
   NavTab,
@@ -92,18 +95,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   speed_limit_kbps: 0,
   auto_check_cache: true,
   auto_download_cached: true,
-  enabled_search_engines: [
-    "knaben",
-    "apibay",
-    "solidtorrents",
-    "torrentscsv",
-    "limetorrents",
-    "fitgirl",
-    "eztv",
-    "yts",
-    "nyaa",
-    "linuxtracker",
-  ],
+  enabled_search_engines: ["linuxtracker"],
   torbox_seed_preference: 1,
   media_player_path: "",
   theme: "dark",
@@ -136,6 +128,61 @@ const EMPTY_DOWNLOADS: DownloadsSnapshot = {
   active_count: 0,
 };
 
+function normalizeDupFilename(raw: string): string {
+  const trimmed = (raw || "").trim().toLowerCase();
+  if (!trimmed) return "";
+  const dot = trimmed.lastIndexOf(".");
+  let stem = trimmed;
+  let ext = "";
+  if (dot > 0 && trimmed.length - dot <= 9) {
+    stem = trimmed.slice(0, dot);
+    ext = trimmed.slice(dot);
+  }
+  const cleanStem = stem.replace(/\s+\(\d+\)$/, "").trim();
+  return `${cleanStem}${ext}`;
+}
+
+function isAudioFilename(name: string): boolean {
+  return /\.(mp3|m4a|flac|ogg|wav)$/i.test((name || "").trim());
+}
+
+function findDuplicateDownload(
+  tasks: DownloadTask[],
+  itemName: string,
+  url?: string
+): DownloadTask | null {
+  const urlNorm = (url || "").trim().toLowerCase();
+  const genericLabels = new Set([
+    "magnet download",
+    "direct download",
+    "debrid link",
+    "video",
+    "audio",
+    "download",
+  ]);
+  const reqNorm = normalizeDupFilename(itemName);
+  const reqAudio = isAudioFilename(itemName);
+  const usableName =
+    reqNorm.length >= 4 &&
+    !genericLabels.has(reqNorm) &&
+    !/^\d+\s+(items?|files?)$/i.test(itemName.trim());
+
+  let activeMatch: DownloadTask | null = null;
+  for (const t of tasks) {
+    if (t.status === "failed" || t.status === "cancelled") continue;
+    const urlMatched =
+      Boolean(urlNorm) &&
+      t.url.trim().toLowerCase() === urlNorm &&
+      isAudioFilename(t.name) === reqAudio;
+    const nameMatched = usableName && normalizeDupFilename(t.name) === reqNorm;
+    if (urlMatched || nameMatched) {
+      if (t.status === "completed") return t;
+      if (!activeMatch) activeMatch = t;
+    }
+  }
+  return activeMatch;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo | null>(null);
@@ -161,8 +208,10 @@ export default function App() {
   const [cloudItems, setCloudItems] = useState<CloudItem[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [downloads, setDownloads] = useState<DownloadsSnapshot>(EMPTY_DOWNLOADS);
+  const [unopenedDownloadIds, setUnopenedDownloadIds] = useState<Set<string>>(() => new Set());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddPrefill, setQuickAddPrefill] = useState<QuickAddPrefill | null>(null);
   const [filePickState, setFilePickState] = useState<{
     item: CloudItem;
     saveDir: string | null;
@@ -175,8 +224,17 @@ export default function App() {
   const [savePrompt, setSavePrompt] = useState<{
     itemName: string;
     sizeHint?: number;
+    duplicateTask?: DownloadTask | null;
     resolve: (choice: SaveChoice | null) => void;
   } | null>(null);
+  const savePromptQueueRef = useRef<
+    Array<{
+      itemName: string;
+      sizeHint?: number;
+      duplicateTask?: DownloadTask | null;
+      resolve: (choice: SaveChoice | null) => void;
+    }>
+  >([]);
   const [startupUpdate, setStartupUpdate] = useState<UpdateCheckResult | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [bannerUpdating, setBannerUpdating] = useState(false);
@@ -225,6 +283,11 @@ export default function App() {
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
+
+  const downloadsRef = useRef(downloads);
+  useEffect(() => {
+    downloadsRef.current = downloads;
+  }, [downloads]);
 
   const savePromptRef = useRef(savePrompt);
   useEffect(() => {
@@ -346,17 +409,36 @@ export default function App() {
     }
   }, [notify]);
 
-  // Promise-based Save Location + just-in-time video subtitle prompt (returns null if cancelled)
+  const advanceSavePromptQueue = useCallback(() => {
+    const next = savePromptQueueRef.current.shift() ?? null;
+    setSavePrompt(next);
+  }, []);
+
+  // Promise-based Save Location + Duplicate Warning + just-in-time video subtitle prompt (returns null if cancelled)
   const requestSaveDir = useCallback(
-    (itemName: string, sizeHint?: number): Promise<SaveChoice | null> => {
+    (
+      itemName: string,
+      sizeHint?: number,
+      opts?: { url?: string }
+    ): Promise<SaveChoice | null> => {
       const current = settingsRef.current;
+      const duplicateTask = findDuplicateDownload(
+        downloadsRef.current.tasks,
+        itemName,
+        opts?.url
+      );
       const needsSubPrompt =
         Boolean(current.ask_subtitles_on_video) && looksLikeVideoItem(itemName);
-      if (!current.ask_save_location && !needsSubPrompt) {
+      if (!current.ask_save_location && !needsSubPrompt && !duplicateTask) {
         return Promise.resolve({ dir: current.download_dir || "" });
       }
       return new Promise<SaveChoice | null>((resolve) => {
-        setSavePrompt({ itemName, sizeHint, resolve });
+        const entry = { itemName, sizeHint, duplicateTask, resolve };
+        if (savePromptRef.current) {
+          savePromptQueueRef.current.push(entry);
+        } else {
+          setSavePrompt(entry);
+        }
       });
     },
     []
@@ -365,7 +447,7 @@ export default function App() {
   const handleConfirmSaveDir = useCallback(
     async (result: SaveLocationResult) => {
       const prompt = savePromptRef.current;
-      setSavePrompt(null);
+      advanceSavePromptQueue();
       if (prompt) {
         prompt.resolve({
           dir: result.dir,
@@ -402,16 +484,16 @@ export default function App() {
         // Keep chosenDir working even if persistence fails
       }
     },
-    [notify]
+    [notify, advanceSavePromptQueue]
   );
 
   const handleCancelSaveDir = useCallback(() => {
     const prompt = savePromptRef.current;
-    setSavePrompt(null);
+    advanceSavePromptQueue();
     if (prompt) {
       prompt.resolve(null);
     }
-  }, []);
+  }, [advanceSavePromptQueue]);
 
   const handleRemoveRecentDir = useCallback(async (dir: string) => {
     try {
@@ -562,7 +644,9 @@ export default function App() {
     let unlistenCompleted: (() => void) | null = null;
     let unlistenWatch: (() => void) | null = null;
     let unlistenBrowser: (() => void) | null = null;
+    let unlistenBrowserConfirm: (() => void) | null = null;
     let unlistenPair: (() => void) | null = null;
+    let unlistenNavTab: (() => void) | null = null;
 
     api
       .onDownloadsUpdate((snap) => setDownloads(snap))
@@ -574,6 +658,14 @@ export default function App() {
     api
       .onDownloadCompleted((evt) => {
         completedSinceArmedRef.current = true;
+        if (evt?.id) {
+          setUnopenedDownloadIds((prev) => {
+            if (prev.has(evt.id)) return prev;
+            const next = new Set(prev);
+            next.add(evt.id);
+            return next;
+          });
+        }
         if (settingsRef.current.play_completion_sound) {
           playCompletionChime();
         }
@@ -618,11 +710,58 @@ export default function App() {
       .catch(() => {});
 
     api
+      .onBrowserConfirmDownload(async (evt: BrowserConfirmDownloadEvent) => {
+        const fallbackName =
+          evt.filename?.trim() ||
+          evt.url.split("?")[0].split("/").filter(Boolean).pop() ||
+          "Download";
+        const choice = await requestSaveDir(fallbackName, evt.file_size ?? 0, {
+          url: evt.url,
+        });
+        if (!choice) return;
+        try {
+          const task = await api.enqueueDirectDownload({
+            url: evt.url,
+            name: evt.filename ?? null,
+            saveDir: choice.dir,
+            fetchSubtitles: choice.fetchSubtitles ?? null,
+            headers: evt.headers ?? null,
+          });
+          notify("info", translate(getActiveLanguage(), "toast.browserCaptured"), task.name);
+          navigateTab("downloads");
+        } catch (err) {
+          notify("error", translate(getActiveLanguage(), "toast.actionFailed"), String(err));
+        }
+      })
+      .then((fn) => {
+        unlistenBrowserConfirm = fn;
+      })
+      .catch(() => {});
+
+    api
       .onBrowserPairRequest((evt) => {
         setPairRequest(evt);
       })
       .then((fn) => {
         unlistenPair = fn;
+      })
+      .catch(() => {});
+
+    api
+      .onBrowserNavigateTab((tab) => {
+        if (
+          tab === "home" ||
+          tab === "search" ||
+          tab === "cloud" ||
+          tab === "downloads" ||
+          tab === "watchlist" ||
+          tab === "settings"
+        ) {
+          navigateTab(tab);
+        }
+      })
+      .then((fn) => {
+        unlistenNavTab = fn;
       })
       .catch(() => {});
 
@@ -635,9 +774,11 @@ export default function App() {
       if (unlistenCompleted) unlistenCompleted();
       if (unlistenWatch) unlistenWatch();
       if (unlistenBrowser) unlistenBrowser();
+      if (unlistenBrowserConfirm) unlistenBrowserConfirm();
       if (unlistenPair) unlistenPair();
+      if (unlistenNavTab) unlistenNavTab();
     };
-  }, [refreshPlatformInfo, refreshAccounts, refreshEngines, refreshCloud, notify]);
+  }, [refreshPlatformInfo, refreshAccounts, refreshEngines, refreshCloud, notify, requestSaveDir, navigateTab]);
 
   // Android hardware / gesture Back button handler
   useEffect(() => {
@@ -1076,12 +1217,27 @@ export default function App() {
     [notify, refreshCloud]
   );
 
+  const handleSmartLinkDetected = useCallback((match: SmartLinkMatch) => {
+    setQuickAddPrefill({
+      input: match.value,
+      mode: match.mode,
+      autoProbe: match.mode === "video",
+      nonce: Date.now(),
+    });
+    setQuickAddOpen(true);
+  }, []);
+
   const handleQuickSearchFromHome = useCallback(
     (query: string, category: SearchCategory) => {
+      const smart = classifySmartInput(query);
+      if (smart) {
+        handleSmartLinkDetected(smart);
+        return;
+      }
       setExternalSearch({ query, category, nonce: Date.now() });
       navigateTab("search");
     },
-    [navigateTab]
+    [navigateTab, handleSmartLinkDetected]
   );
 
   const handleSelectSidebarTab = useCallback(
@@ -1102,7 +1258,34 @@ export default function App() {
     [navigateTab, activeAccount, cloudItems.length, refreshCloud, isAndroid, refreshPlatformInfo]
   );
 
-  const handleOpenQuickAdd = useCallback(() => setQuickAddOpen(true), []);
+  // Prune unopened highlight IDs if those downloads were removed/cleared
+  useEffect(() => {
+    setUnopenedDownloadIds((prev) => {
+      if (prev.size === 0) return prev;
+      const liveIds = new Set(downloads.tasks.map((t) => t.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (liveIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [downloads.tasks]);
+
+  const handleMarkDownloadOpened = useCallback((id: string) => {
+    setUnopenedDownloadIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const handleOpenQuickAdd = useCallback(() => {
+    setQuickAddPrefill(null);
+    setQuickAddOpen(true);
+  }, []);
   const handleNeedsFilePick = useCallback(
     (item: CloudItem, saveDir: string | null) => setFilePickState({ item, saveDir }),
     []
@@ -1409,6 +1592,8 @@ export default function App() {
             activeUserInfo={activeUserInfo}
             watchNewCount={watchNewCount}
             downloads={downloads}
+            unopenedDownloadIds={unopenedDownloadIds}
+            onMarkDownloadOpened={handleMarkDownloadOpened}
             cloudItems={cloudItems}
             speedUnit={settings.speed_unit}
             isAndroid={isAndroid}
@@ -1416,6 +1601,7 @@ export default function App() {
             onRemoveRecentSearch={handleRemoveRecentSearch}
             onClearRecentSearches={handleClearRecentSearches}
             onQuickSearch={handleQuickSearchFromHome}
+            onSmartLinkDetected={handleSmartLinkDetected}
             onNavigate={handleSelectSidebarTab}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenSubtitles={setSubtitlesTarget}
@@ -1437,6 +1623,7 @@ export default function App() {
             watchNewCount={watchNewCount}
             onOpenWatchList={handleGoToWatchList}
             onOpenSearchPlugins={handleOpenSearchPlugins}
+            onSmartLinkDetected={handleSmartLinkDetected}
             recentSearches={settings.recent_searches ?? []}
             onSearchPerformed={handleSearchPerformed}
             onRemoveRecentSearch={handleRemoveRecentSearch}
@@ -1478,6 +1665,8 @@ export default function App() {
           <div className="h-full db-view-enter">
           <DownloadsView
             snapshot={downloads}
+            unopenedIds={unopenedDownloadIds}
+            onMarkOpened={handleMarkDownloadOpened}
             speedUnit={settings.speed_unit}
             maxConcurrent={settings.max_concurrent_downloads}
             defaultDownloadDir={settings.download_dir}
@@ -1534,7 +1723,11 @@ export default function App() {
 
       <QuickAddModal
         open={quickAddOpen}
-        onClose={() => setQuickAddOpen(false)}
+        prefill={quickAddPrefill}
+        onClose={() => {
+          setQuickAddOpen(false);
+          setQuickAddPrefill(null);
+        }}
         requestSaveDir={requestSaveDir}
         onCloudAdded={refreshCloud}
         onNeedsFilePick={(item, saveDir) => setFilePickState({ item, saveDir })}
@@ -1599,6 +1792,7 @@ export default function App() {
         open={savePrompt !== null}
         itemName={savePrompt?.itemName ?? ""}
         sizeHint={savePrompt?.sizeHint ?? 0}
+        duplicateTask={savePrompt?.duplicateTask ?? null}
         defaultDir={settings.download_dir}
         recentDirs={settings.recent_download_dirs ?? []}
         isAndroid={isAndroid}
@@ -1607,6 +1801,13 @@ export default function App() {
         defaultAutoSubtitles={settings.auto_fetch_subtitles}
         defaultSubtitleLanguages={settings.subtitle_languages ?? ["ar", "en"]}
         onConfirm={handleConfirmSaveDir}
+        onOpenExisting={(existingTask) => {
+          handleMarkDownloadOpened(existingTask.id);
+          api.openFilePath(existingTask.file_path).catch((err) => {
+            notify("error", translate(getActiveLanguage(), "toast.openFileFailed"), String(err));
+          });
+          handleCancelSaveDir();
+        }}
         onRemoveRecent={handleRemoveRecentDir}
         onCancel={handleCancelSaveDir}
       />

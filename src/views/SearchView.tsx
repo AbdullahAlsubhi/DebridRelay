@@ -12,9 +12,11 @@ import {
   Download,
   ExternalLink,
   FileArchive,
+  Film,
   Filter,
   Languages,
   Loader2,
+  Magnet,
   Puzzle,
   RefreshCw,
   Search,
@@ -50,6 +52,7 @@ import {
   joinFolderPath,
   sanitizeFolderName,
 } from "../lib/format";
+import { classifySmartInput, type SmartLinkMatch } from "../lib/smartLink";
 
 interface SearchViewProps {
   activeAccount: AccountView | null;
@@ -60,6 +63,7 @@ interface SearchViewProps {
   watchNewCount?: number;
   onOpenWatchList?: () => void;
   onOpenSearchPlugins?: (autoCheck?: boolean) => void;
+  onSmartLinkDetected?: (match: SmartLinkMatch) => void;
   recentSearches: string[];
   onSearchPerformed: (query: string) => void;
   onRemoveRecentSearch: (query: string) => void;
@@ -399,6 +403,7 @@ export const SearchView = memo(function SearchView({
   watchNewCount = 0,
   onOpenWatchList,
   onOpenSearchPlugins,
+  onSmartLinkDetected,
   recentSearches,
   onSearchPerformed,
   onRemoveRecentSearch,
@@ -476,10 +481,36 @@ export const SearchView = memo(function SearchView({
     }
   }, [focusTrigger]);
 
+  const detectedLink = useMemo(() => classifySmartInput(query), [query]);
+
+  const handleSearchPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    if (!onSmartLinkDetected) return;
+    const pasted = e.clipboardData?.getData("text") ?? "";
+    if (!pasted.trim()) return;
+    const el = e.currentTarget;
+    const replacesAll =
+      !query.trim() ||
+      (el.selectionStart === 0 && el.selectionEnd === query.length);
+    if (!replacesAll) return;
+    const smart = classifySmartInput(pasted);
+    if (smart) {
+      e.preventDefault();
+      setHistoryOpen(false);
+      setQuery("");
+      onSmartLinkDetected(smart);
+    }
+  };
+
   const runSearch = async (qOverride?: string, catOverride?: SearchCategory) => {
     const q = (qOverride ?? query).trim();
     if (!q) return;
     setHistoryOpen(false);
+    const smart = classifySmartInput(q);
+    if (smart && onSmartLinkDetected) {
+      setQuery("");
+      onSmartLinkDetected(smart);
+      return;
+    }
     onSearchPerformed(q);
     if (catOverride !== undefined) {
       setCategory(catOverride);
@@ -1020,12 +1051,21 @@ export const SearchView = memo(function SearchView({
       <div className="relative shrink-0 border-b border-white/[0.07] bg-[#0e121b] px-3 md:px-5 pt-3 md:pt-4 pb-2.5 md:pb-3 space-y-2.5 md:space-y-3">
         <form onSubmit={handleSearch} className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            {detectedLink?.mode === "video" ? (
+              <Film className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E78A4E]" />
+            ) : detectedLink?.mode === "magnet" ? (
+              <Magnet className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E78A4E]" />
+            ) : detectedLink ? (
+              <Download className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#E78A4E]" />
+            ) : (
+              <Search className="pointer-events-none absolute start-3 md:start-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            )}
             <input
               ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              onPaste={handleSearchPaste}
               onFocus={() => setHistoryOpen(true)}
               onBlur={() => setTimeout(() => setHistoryOpen(false), 160)}
               placeholder={isAndroid ? t("search.placeholderMobile") : t("search.placeholder")}
@@ -1093,10 +1133,14 @@ export const SearchView = memo(function SearchView({
           >
             {searching ? (
               <Loader2 className="h-4 w-4 animate-spin" />
+            ) : detectedLink ? (
+              <Download className="h-4 w-4" />
             ) : (
               <Search className="h-4 w-4" />
             )}
-            <span className="hidden sm:inline">{t("common.search")}</span>
+            <span className="hidden sm:inline">
+              {detectedLink ? t("common.download") : t("common.search")}
+            </span>
           </button>
           {onOpenSearchPlugins && (
             <button

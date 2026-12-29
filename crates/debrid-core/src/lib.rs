@@ -1389,6 +1389,82 @@ impl AppEngine {
         diagnostics::clear_logs(Some(&self.app_data_dir));
     }
 
+    // ---- Built-In Desktop Media Engine ----
+
+    pub fn get_ytdlp_status(&self) -> downloader::ytdlp::YtdlpStatus {
+        downloader::ytdlp::get_status()
+    }
+
+    pub async fn install_ytdlp(&self) -> Result<downloader::ytdlp::YtdlpStatus> {
+        downloader::ytdlp::ensure_media_tools_ready(&self.client, false).await
+    }
+
+    pub async fn ensure_media_tools_ready(
+        &self,
+        allow_periodic_refresh: bool,
+    ) -> Result<downloader::ytdlp::YtdlpStatus> {
+        downloader::ytdlp::ensure_media_tools_ready(&self.client, allow_periodic_refresh).await
+    }
+
+    pub async fn probe_media_url(&self, url: &str) -> Result<downloader::ytdlp::YtdlpMediaInfo> {
+        downloader::ytdlp::probe_media_url(&self.client, url).await
+    }
+
+    pub async fn enqueue_ytdlp_download(
+        &self,
+        url: String,
+        title: Option<String>,
+        format_key: String,
+        ext: Option<String>,
+        save_dir: Option<String>,
+        auto_subtitles_override: Option<bool>,
+    ) -> Result<DownloadTask> {
+        let trimmed = url.trim();
+        if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+            return Err(DebridError::InvalidInput(
+                "Media URL must start with http:// or https://".into(),
+            ));
+        }
+        let clean_ext = ext
+            .as_deref()
+            .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
+            .unwrap_or_else(|| {
+                if format_key == "audio_mp3" {
+                    "mp3".into()
+                } else if format_key == "audio_m4a" {
+                    "m4a".into()
+                } else {
+                    "mp4".into()
+                }
+            });
+        let base_title = title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Video");
+        let suggested = if base_title
+            .to_ascii_lowercase()
+            .ends_with(&format!(".{clean_ext}"))
+        {
+            base_title.to_string()
+        } else {
+            format!("{base_title}.{clean_ext}")
+        };
+        let encoded = downloader::ytdlp::encode_ytdlp_task_url(&format_key, trimmed);
+        self.downloads
+            .enqueue_with_options(
+                encoded,
+                Some(suggested),
+                save_dir,
+                None,
+                None,
+                None,
+                auto_subtitles_override,
+            )
+            .await
+    }
+
     // ---- HatchZip Archive Extraction & Checksums ----
 
     pub fn get_hatchzip_status(&self) -> HatchZipStatus {

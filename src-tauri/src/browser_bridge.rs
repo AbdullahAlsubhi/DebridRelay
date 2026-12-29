@@ -29,6 +29,14 @@ pub struct BrowserCapturedEvent {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct BrowserConfirmDownloadEvent {
+    pub url: String,
+    pub filename: Option<String>,
+    pub file_size: Option<u64>,
+    pub headers: Option<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct BrowserPairRequestEvent {
     pub request_id: String,
     pub browser: String,
@@ -51,6 +59,10 @@ struct PairEntry {
 }
 
 const PAIR_REQUEST_TTL: Duration = Duration::from_secs(90);
+
+/// Official signed Chrome Web Store extension origin (cryptographically bound to our CWS key;
+/// works across Chrome, Brave, Edge, Vivaldi, Opera, and Arc).
+const OFFICIAL_CWS_ORIGIN: &str = "chrome-extension://ppggmdhkdcnbcjfnggjhogpaaefllhja";
 
 #[derive(Clone)]
 pub struct BrowserBridgeState {
@@ -81,20 +93,30 @@ impl BrowserBridgeState {
         }
     }
 
-    pub async fn create_pair_request(&self, origin: String, browser: String) -> (String, String) {
+    pub async fn create_pair_request(
+        &self,
+        origin: String,
+        browser: String,
+    ) -> (String, String, bool) {
         let mut rt = self.inner.write().await;
         rt.pending_pairs
             .retain(|_, entry| entry.created_at.elapsed() < PAIR_REQUEST_TTL);
+        let auto_approve = origin.eq_ignore_ascii_case(OFFICIAL_CWS_ORIGIN);
+        let initial_decision = if auto_approve {
+            PairDecision::Approved
+        } else {
+            PairDecision::Pending
+        };
         if let Some((existing_id, existing)) = rt
             .pending_pairs
             .iter_mut()
-            .find(|(_, e)| e.origin == origin && e.decision == PairDecision::Pending)
+            .find(|(_, e)| e.origin == origin && e.decision == initial_decision)
         {
             existing.created_at = Instant::now();
             if !browser.is_empty() {
                 existing.browser = browser;
             }
-            return (existing_id.clone(), existing.browser.clone());
+            return (existing_id.clone(), existing.browser.clone(), auto_approve);
         }
         let id = generate_bridge_token();
         let clean_browser = if browser.trim().is_empty() {
@@ -112,10 +134,10 @@ impl BrowserBridgeState {
                 origin,
                 browser: clean_browser.clone(),
                 created_at: Instant::now(),
-                decision: PairDecision::Pending,
+                decision: initial_decision,
             },
         );
-        (id, clean_browser)
+        (id, clean_browser, auto_approve)
     }
 
     pub async fn respond_pair_request(&self, request_id: &str, approve: bool) -> bool {
@@ -135,15 +157,17 @@ impl BrowserBridgeState {
         }
     }
 
-    pub async fn poll_pair_request(&self, request_id: &str, origin: &str) -> PairDecision {
+    pub async fn poll_pair_request(&self, request_id: &str, origin: Option<&str>) -> PairDecision {
         let mut rt = self.inner.write().await;
         rt.pending_pairs
             .retain(|_, entry| entry.created_at.elapsed() < PAIR_REQUEST_TTL);
         let Some(entry) = rt.pending_pairs.get(request_id) else {
             return PairDecision::Denied;
         };
-        if entry.origin != origin {
-            return PairDecision::Denied;
+        if let Some(orig) = origin {
+            if !entry.origin.eq_ignore_ascii_case(orig) {
+                return PairDecision::Denied;
+            }
         }
         match entry.decision {
             PairDecision::Pending => PairDecision::Pending,
@@ -202,6 +226,10 @@ const EXT_MANIFEST_FIREFOX: &str = include_str!("../../browser-extension/manifes
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const EXT_BACKGROUND_JS: &str = include_str!("../../browser-extension/background.js");
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+const EXT_MEDIA_HOOK_JS: &str = include_str!("../../browser-extension/media-hook.js");
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const EXT_PAGE_JS: &str = include_str!("../../browser-extension/page.js");
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 const EXT_CONTENT_JS: &str = include_str!("../../browser-extension/content.js");
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const EXT_POPUP_HTML: &str = include_str!("../../browser-extension/popup.html");
@@ -224,17 +252,24 @@ const EXT_ICON_128: &[u8] = include_bytes!("../../browser-extension/icons/icon12
 /// along with the auto-paired `bridge-config.json` so users never have to paste tokens manually.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn sync_extension_files(extension_dir: &Path, port: u16, token: &str) -> std::io::Result<()> {
+    let effective_port = if port >= 1024 {
+        port
+    } else {
+        DEFAULT_BROWSER_BRIDGE_PORT
+    };
     let config_json = serde_json::to_string_pretty(&serde_json::json!({
-        "port": if port >= 1024 { port } else { DEFAULT_BROWSER_BRIDGE_PORT },
+        "port": effective_port,
         "token": token,
     }))
-    .unwrap_or_else(|_| format!("{{\"port\":{port},\"token\":\"\"}}"));
+    .unwrap_or_else(|_| format!("{{\"port\":{effective_port},\"token\":\"\"}}"));
 
     let write_variant = |dir: &Path, manifest: &str| -> std::io::Result<()> {
         let icons_dir = dir.join("icons");
         std::fs::create_dir_all(&icons_dir)?;
         std::fs::write(dir.join("manifest.json"), manifest.as_bytes())?;
         std::fs::write(dir.join("background.js"), EXT_BACKGROUND_JS.as_bytes())?;
+        std::fs::write(dir.join("media-hook.js"), EXT_MEDIA_HOOK_JS.as_bytes())?;
+        std::fs::write(dir.join("page.js"), EXT_PAGE_JS.as_bytes())?;
         std::fs::write(dir.join("content.js"), EXT_CONTENT_JS.as_bytes())?;
         std::fs::write(dir.join("popup.html"), EXT_POPUP_HTML.as_bytes())?;
         std::fs::write(dir.join("popup.css"), EXT_POPUP_CSS.as_bytes())?;
@@ -250,6 +285,7 @@ pub fn sync_extension_files(extension_dir: &Path, port: u16, token: &str) -> std
 
     write_variant(extension_dir, EXT_MANIFEST_CHROMIUM)?;
     write_variant(&extension_dir.join("firefox"), EXT_MANIFEST_FIREFOX)?;
+    let _ = crate::native_host::register_native_messaging_hosts(extension_dir, effective_port, token);
     Ok(())
 }
 
@@ -310,7 +346,7 @@ pub fn spawn_bridge(app: AppHandle, state: BrowserBridgeState) {
             let app_clone = app.clone();
             tokio::spawn(async move {
                 let _ = tokio::time::timeout(
-                    std::time::Duration::from_secs(5),
+                    std::time::Duration::from_secs(12),
                     handle_connection(socket, app_clone),
                 )
                 .await;
@@ -331,8 +367,71 @@ mod server {
     use debrid_core::AppEngine;
 
     use super::{
-        BrowserBridgeState, BrowserCapturedEvent, BrowserPairRequestEvent, PairDecision,
+        BrowserBridgeState, BrowserCapturedEvent, BrowserConfirmDownloadEvent,
+        BrowserPairRequestEvent, PairDecision,
     };
+
+    fn normalize_dup_filename(raw: &str) -> String {
+        let trimmed = raw.trim().to_ascii_lowercase();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        // Strip trailing " (1)", " (2)" collision suffix before extension
+        let (stem, ext) = match trimmed.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() && e.len() <= 8 => (s, format!(".{e}")),
+            _ => (trimmed.as_str(), String::new()),
+        };
+        let clean_stem = if let Some(open) = stem.rfind(" (") {
+            let tail = &stem[open + 2..];
+            if let Some(num) = tail.strip_suffix(')') {
+                if !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) {
+                    stem[..open].trim()
+                } else {
+                    stem
+                }
+            } else {
+                stem
+            }
+        } else {
+            stem
+        };
+        format!("{clean_stem}{ext}")
+    }
+
+    fn is_audio_ext(name: &str) -> bool {
+        let lower = name.trim().to_ascii_lowercase();
+        lower.ends_with(".mp3") || lower.ends_with(".m4a") || lower.ends_with(".flac") || lower.ends_with(".ogg")
+    }
+
+    fn has_existing_download_duplicate(
+        tasks: &[debrid_core::models::DownloadTask],
+        url: &str,
+        filename: Option<&str>,
+    ) -> bool {
+        use debrid_core::models::DownloadStatus;
+        let url_norm = url.trim().to_ascii_lowercase();
+        let req_name = filename.map(normalize_dup_filename).unwrap_or_default();
+        let req_audio = filename.map(is_audio_ext).unwrap_or(false);
+
+        tasks.iter().any(|t| {
+            if matches!(t.status, DownloadStatus::Failed | DownloadStatus::Cancelled) {
+                return false;
+            }
+            if !url_norm.is_empty()
+                && t.url.trim().to_ascii_lowercase() == url_norm
+                && is_audio_ext(&t.name) == req_audio
+            {
+                return true;
+            }
+            if !req_name.is_empty()
+                && req_name.len() >= 4
+                && normalize_dup_filename(&t.name) == req_name
+            {
+                return true;
+            }
+            false
+        })
+    }
 
     const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
@@ -355,11 +454,31 @@ mod server {
         cookies: Option<String>,
         #[serde(default)]
         headers: Option<HashMap<String, String>>,
+        #[serde(default)]
+        file_size: Option<u64>,
     }
 
     #[derive(Debug, Deserialize)]
     struct BrowserMagnetPayload {
         url: String,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct BrowserDownloadActionPayload {
+        action: String,
+        #[serde(default)]
+        id: Option<String>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct BrowserBatchDownloadPayload {
+        items: Vec<BrowserDownloadPayload>,
+    }
+
+    #[derive(Debug, Deserialize, Default)]
+    struct BrowserOpenAppPayload {
+        #[serde(default)]
+        tab: Option<String>,
     }
 
     fn ct_eq(a: &str, b: &str) -> bool {
@@ -568,26 +687,28 @@ mod server {
             };
             let payload: BrowserPairPayload =
                 serde_json::from_slice(body_slice).unwrap_or_default();
-            let (request_id, browser_label) = bridge
+            let (request_id, browser_label, auto_approved) = bridge
                 .create_pair_request(orig.to_string(), payload.browser)
                 .await;
-            let _ = app.emit(
-                "browser:pair-request",
-                &BrowserPairRequestEvent {
-                    request_id: request_id.clone(),
-                    browser: browser_label,
-                    origin: orig.to_string(),
-                },
-            );
-            if let Some(win) = app.get_webview_window("main") {
-                let _ = win.unminimize();
-                let _ = win.show();
-                let _ = win.set_focus();
+            if !auto_approved {
+                let _ = app.emit(
+                    "browser:pair-request",
+                    &BrowserPairRequestEvent {
+                        request_id: request_id.clone(),
+                        browser: browser_label,
+                        origin: orig.to_string(),
+                    },
+                );
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
             }
             let resp = serde_json::json!({
                 "ok": true,
                 "request_id": request_id,
-                "status": "pending",
+                "status": if auto_approved { "approved" } else { "pending" },
             })
             .to_string();
             write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
@@ -595,23 +716,27 @@ mod server {
         }
 
         if path == "/api/v1/pair/poll" && method.eq_ignore_ascii_case("GET") {
-            let Some(orig) = cors_origin else {
-                write_response(
-                    &mut socket,
-                    403,
-                    "Forbidden",
-                    r#"{"ok":false,"error":"Extension origin required"}"#,
-                    None,
-                )
-                .await;
-                return;
-            };
+            // Note: Web origins (`http://`, `https://`) were already rejected with 403 above.
+            // Chromium MV3 service workers with `host_permissions` omit the `Origin` header on
+            // simple `GET` requests, so we authenticate the poll via the unguessable 256-bit
+            // one-time `request_id` (and also verify `Origin` whenever the browser sends it).
             let query = raw_path.split_once('?').map(|(_, q)| q).unwrap_or("");
             let req_id = query
                 .split('&')
                 .find_map(|pair| pair.strip_prefix("id="))
                 .unwrap_or("")
                 .trim();
+            if req_id.len() < 16 {
+                write_response(
+                    &mut socket,
+                    400,
+                    "Bad Request",
+                    r#"{"ok":false,"error":"Missing pair request id"}"#,
+                    cors_origin,
+                )
+                .await;
+                return;
+            }
             let Some(bridge) = app.try_state::<BrowserBridgeState>() else {
                 write_response(
                     &mut socket,
@@ -623,7 +748,7 @@ mod server {
                 .await;
                 return;
             };
-            let resp = match bridge.poll_pair_request(req_id, orig).await {
+            let resp = match bridge.poll_pair_request(req_id, cors_origin).await {
                 PairDecision::Pending => serde_json::json!({
                     "ok": true,
                     "status": "pending",
@@ -733,6 +858,49 @@ mod server {
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
 
+                // Check if user wants a Save Location prompt OR if this file was already downloaded
+                let snap = engine.get_downloads_snapshot().await;
+                let duplicate_found =
+                    has_existing_download_duplicate(&snap.tasks, &trimmed_url, clean_name.as_deref());
+                let should_prompt_ui = settings.ask_save_location || duplicate_found;
+
+                if should_prompt_ui {
+                    let display_name = clean_name
+                        .clone()
+                        .unwrap_or_else(|| {
+                            trimmed_url
+                                .split('?')
+                                .next()
+                                .and_then(|u| u.rsplit('/').next())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("Download")
+                                .to_string()
+                        });
+                    let _ = app.emit(
+                        "browser:confirm-download",
+                        &BrowserConfirmDownloadEvent {
+                            url: trimmed_url,
+                            filename: clean_name,
+                            file_size: payload.file_size,
+                            headers: headers_opt,
+                        },
+                    );
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.unminimize();
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
+                    let resp = serde_json::json!({
+                        "ok": true,
+                        "pending_confirm": true,
+                        "duplicate": duplicate_found,
+                        "name": display_name,
+                    })
+                    .to_string();
+                    write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
+                    return;
+                }
+
                 match engine
                     .enqueue_direct_download_with_headers(
                         trimmed_url,
@@ -838,6 +1006,319 @@ mod server {
                     }
                 }
                 let _ = app.emit("app:external-intake", &vec![intake]);
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+                write_response(&mut socket, 200, "OK", r#"{"ok":true}"#, cors_origin).await;
+            }
+            ("GET", "/api/v1/downloads") => {
+                use debrid_core::models::DownloadStatus;
+
+                let snap = engine.get_downloads_snapshot().await;
+                let mut tasks = snap.tasks;
+                let active_count = tasks
+                    .iter()
+                    .filter(|t| {
+                        matches!(
+                            t.status,
+                            DownloadStatus::Downloading
+                                | DownloadStatus::Starting
+                                | DownloadStatus::Queued
+                                | DownloadStatus::Paused
+                        )
+                    })
+                    .count();
+                let completed_count = tasks
+                    .iter()
+                    .filter(|t| matches!(t.status, DownloadStatus::Completed))
+                    .count();
+                let failed_count = tasks
+                    .iter()
+                    .filter(|t| {
+                        matches!(t.status, DownloadStatus::Failed | DownloadStatus::Cancelled)
+                    })
+                    .count();
+                let total_count = tasks.len();
+
+                let rank = |s: &DownloadStatus| -> u8 {
+                    match s {
+                        DownloadStatus::Downloading => 0,
+                        DownloadStatus::Starting => 1,
+                        DownloadStatus::Queued => 2,
+                        DownloadStatus::Paused => 3,
+                        DownloadStatus::Failed | DownloadStatus::Cancelled => 4,
+                        DownloadStatus::Completed => 5,
+                    }
+                };
+                tasks.sort_by(|a, b| {
+                    rank(&a.status)
+                        .cmp(&rank(&b.status))
+                        .then_with(|| b.created_at.cmp(&a.created_at))
+                });
+                tasks.truncate(50);
+
+                let compact_tasks: Vec<serde_json::Value> = tasks
+                    .into_iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "id": t.id,
+                            "name": t.name,
+                            "status": t.status,
+                            "downloaded_bytes": t.downloaded_bytes,
+                            "total_bytes": t.total_bytes,
+                            "speed_bytes_per_sec": t.speed_bytes_per_sec,
+                            "eta_seconds": t.eta_seconds,
+                            "error": t.error,
+                            "remote_host": t.remote_host,
+                            "source_provider": t.source_provider,
+                            "file_path": t.file_path,
+                            "created_at": t.created_at,
+                            "completed_at": t.completed_at,
+                        })
+                    })
+                    .collect();
+
+                let resp = serde_json::json!({
+                    "ok": true,
+                    "total_speed_bps": snap.total_speed_bytes_per_sec,
+                    "counts": {
+                        "all": total_count,
+                        "active": active_count,
+                        "completed": completed_count,
+                        "failed": failed_count,
+                    },
+                    "tasks": compact_tasks,
+                })
+                .to_string();
+                write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
+            }
+            ("POST", "/api/v1/downloads/action") => {
+                let payload: BrowserDownloadActionPayload = match serde_json::from_slice(body_slice) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let resp = serde_json::json!({
+                            "ok": false,
+                            "error": format!("Invalid JSON payload: {e}"),
+                        })
+                        .to_string();
+                        write_response(&mut socket, 400, "Bad Request", &resp, cors_origin).await;
+                        return;
+                    }
+                };
+                let act = payload.action.trim().to_ascii_lowercase();
+                let res: Result<serde_json::Value, String> = match act.as_str() {
+                    "pause" => {
+                        let id = payload.id.as_deref().unwrap_or("").trim();
+                        engine
+                            .pause_download(id)
+                            .await
+                            .map(|_| serde_json::json!({"ok": true}))
+                            .map_err(|e| e.to_string())
+                    }
+                    "resume" => {
+                        let id = payload.id.as_deref().unwrap_or("").trim();
+                        engine
+                            .resume_download(id)
+                            .await
+                            .map(|_| serde_json::json!({"ok": true}))
+                            .map_err(|e| e.to_string())
+                    }
+                    "remove" => {
+                        let id = payload.id.as_deref().unwrap_or("").trim();
+                        engine
+                            .remove_download(id, false)
+                            .await
+                            .map(|_| serde_json::json!({"ok": true}))
+                            .map_err(|e| e.to_string())
+                    }
+                    "open" | "reveal" => {
+                        let id = payload.id.as_deref().unwrap_or("").trim();
+                        let snap = engine.get_downloads_snapshot().await;
+                        match snap.tasks.into_iter().find(|t| t.id == id) {
+                            Some(task) => {
+                                let target_path = if task.file_path.trim().is_empty() {
+                                    task.save_dir
+                                } else {
+                                    task.file_path
+                                };
+                                let io_res = if act == "open" {
+                                    crate::commands::open_file_path(target_path)
+                                } else {
+                                    crate::commands::reveal_in_folder(target_path)
+                                };
+                                io_res.map(|_| serde_json::json!({"ok": true}))
+                            }
+                            None => Err("Download task not found".into()),
+                        }
+                    }
+                    "clear_completed" => engine
+                        .clear_completed_downloads()
+                        .await
+                        .map(|n| serde_json::json!({"ok": true, "cleared": n}))
+                        .map_err(|e| e.to_string()),
+                    "pause_all" => engine
+                        .pause_all_downloads()
+                        .await
+                        .map(|n| serde_json::json!({"ok": true, "count": n}))
+                        .map_err(|e| e.to_string()),
+                    "resume_all" => engine
+                        .resume_all_downloads()
+                        .await
+                        .map(|n| serde_json::json!({"ok": true, "count": n}))
+                        .map_err(|e| e.to_string()),
+                    _ => Err(format!("Unknown action: {act}")),
+                };
+
+                match res {
+                    Ok(v) => write_response(&mut socket, 200, "OK", &v.to_string(), cors_origin).await,
+                    Err(e) => {
+                        let resp = serde_json::json!({"ok": false, "error": e}).to_string();
+                        write_response(&mut socket, 400, "Bad Request", &resp, cors_origin).await;
+                    }
+                }
+            }
+            ("POST", "/api/v1/downloads/batch") => {
+                if !settings.browser_integration_enabled {
+                    write_response(
+                        &mut socket,
+                        503,
+                        "Service Unavailable",
+                        r#"{"ok":false,"error":"Browser integration is disabled in DebridRelay"}"#,
+                        cors_origin,
+                    )
+                    .await;
+                    return;
+                }
+                let payload: BrowserBatchDownloadPayload = match serde_json::from_slice(body_slice) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        let resp = serde_json::json!({
+                            "ok": false,
+                            "error": format!("Invalid JSON payload: {e}"),
+                        })
+                        .to_string();
+                        write_response(&mut socket, 400, "Bad Request", &resp, cors_origin).await;
+                        return;
+                    }
+                };
+                let mut queued = 0usize;
+                for item in payload.items.into_iter().take(100) {
+                    let trimmed_url = item.url.trim().to_string();
+                    let lower_url = trimmed_url.to_ascii_lowercase();
+                    if !lower_url.starts_with("http://") && !lower_url.starts_with("https://") {
+                        continue;
+                    }
+                    let mut req_headers = item.headers.unwrap_or_default();
+                    if let Some(cookies) = item.cookies.filter(|s| !s.trim().is_empty()) {
+                        req_headers.insert("cookie".into(), cookies);
+                    }
+                    if let Some(referer) = item.referrer.filter(|s| !s.trim().is_empty()) {
+                        req_headers.insert("referer".into(), referer);
+                    }
+                    if let Some(ua) = item.user_agent.filter(|s| !s.trim().is_empty()) {
+                        req_headers.insert("user-agent".into(), ua);
+                    }
+                    let headers_opt = if req_headers.is_empty() {
+                        None
+                    } else {
+                        Some(req_headers)
+                    };
+                    let clean_name = item
+                        .filename
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    if engine
+                        .enqueue_direct_download_with_headers(
+                            trimmed_url,
+                            clean_name,
+                            None,
+                            None,
+                            None,
+                            headers_opt,
+                        )
+                        .await
+                        .is_ok()
+                    {
+                        queued += 1;
+                    }
+                }
+                if queued > 0 && settings.browser_bring_to_front {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.unminimize();
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
+                    let _ = app.emit("browser:navigate-tab", "downloads");
+                }
+                let resp = serde_json::json!({
+                    "ok": queued > 0,
+                    "queued": queued,
+                })
+                .to_string();
+                write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
+            }
+            ("GET", "/api/v1/cloud") => {
+                let accounts = engine.list_accounts().unwrap_or_default();
+                let active = accounts
+                    .iter()
+                    .find(|a| a.is_active)
+                    .or_else(|| accounts.first());
+                let Some(acc) = active else {
+                    write_response(
+                        &mut socket,
+                        200,
+                        "OK",
+                        r#"{"ok":false,"error":"No Debrid account connected"}"#,
+                        cors_origin,
+                    )
+                    .await;
+                    return;
+                };
+                let items_res = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    engine.list_cloud_items(Some(&acc.id)),
+                )
+                .await;
+                let items: Vec<serde_json::Value> = match items_res {
+                    Ok(Ok(list)) => list
+                        .into_iter()
+                        .take(12)
+                        .map(|it| {
+                            serde_json::json!({
+                                "id": it.id,
+                                "name": it.name,
+                                "size": it.size,
+                                "download_ready": it.download_ready,
+                                "cached": it.cached,
+                                "files_count": it.files.len(),
+                                "kind": it.kind,
+                            })
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                let resp = serde_json::json!({
+                    "ok": true,
+                    "provider": acc.provider_name,
+                    "account_label": acc.label,
+                    "items": items,
+                })
+                .to_string();
+                write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
+            }
+            ("POST", "/api/v1/app/open") => {
+                let payload: BrowserOpenAppPayload =
+                    serde_json::from_slice(body_slice).unwrap_or_default();
+                if let Some(tab) = payload.tab.as_deref().map(str::trim) {
+                    if matches!(
+                        tab,
+                        "home" | "search" | "cloud" | "downloads" | "watchlist" | "settings"
+                    ) {
+                        let _ = app.emit("browser:navigate-tab", tab);
+                    }
+                }
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.unminimize();
                     let _ = win.show();

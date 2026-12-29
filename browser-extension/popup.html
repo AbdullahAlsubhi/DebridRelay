@@ -1,61 +1,58 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>DebridRelay</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
   <div class="shell">
+    <!-- Clean Header -->
     <header class="header">
       <div class="brand">
-        <img src="icons/icon32.png" alt="DebridRelay" class="logo" />
+        <img src="icons/icon32.png" alt="" class="logo" />
         <div>
           <div class="title">DebridRelay</div>
-          <div class="subtitle" id="version-label">Browser Integration</div>
+          <div id="version-label" class="subtitle">Ready</div>
         </div>
       </div>
-      <div class="status-pill offline" id="status-pill">
-        <span class="dot"></span>
-        <span id="status-text">Checking...</span>
+      <div class="header-right">
+        <div id="status-pill" class="status-pill offline">
+          <span class="dot"></span>
+          <span id="status-text">Checking…</span>
+        </div>
+        <button id="btn-open-app" type="button" class="icon-chip" title="Open DebridRelay">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </button>
       </div>
     </header>
 
-    <div class="banner hidden" id="active-banner">
-      <span class="banner-dot"></span>
-      <span id="active-text">Downloading...</span>
+    <!-- Conditional Banners (hidden in normal use) -->
+    <div id="pair-banner" class="banner hidden">
+      <span id="pair-text" class="banner-text">Connect to DebridRelay</span>
+      <button id="btn-pair" type="button" class="btn-primary sm">Connect</button>
     </div>
 
-    <div class="banner warn hidden" id="warn-banner">
-      <span id="warn-text"></span>
+    <div id="perm-banner" class="banner warn hidden">
+      <span class="banner-text">Allow site access for downloads &amp; videos</span>
+      <button id="btn-grant-perms" type="button" class="btn-primary sm">Allow</button>
     </div>
 
-    <div class="banner hidden" id="pair-banner" style="justify-content: space-between; gap: 8px;">
-      <span id="pair-text">Pair with DebridRelay desktop app</span>
-      <button type="button" id="btn-pair" class="btn-primary">Connect</button>
+    <div id="closed-banner" class="banner hidden">
+      <span class="banner-text">DebridRelay is closed</span>
+      <button id="btn-launch-app" type="button" class="btn-primary sm">Launch</button>
     </div>
 
-    <div class="banner warn hidden" id="perm-banner" style="justify-content: space-between;">
-      <span>Allow site &amp; cookie access for downloads</span>
-      <button type="button" id="btn-grant-perms" class="btn-primary">Allow</button>
-    </div>
-
-    <section class="card hidden" id="videos-card">
-      <div class="section-head">
-        <span class="section-label" id="videos-label">Videos on this page</span>
-      </div>
-      <div id="videos-list" class="recent-list"></div>
-    </section>
-
+    <!-- Simple Core Controls (always visible, zero scroll!) -->
     <section class="card">
       <div class="row">
         <div>
-          <div class="row-title">Catch browser downloads</div>
-          <div class="row-desc">Send links, cookies &amp; headers to DebridRelay</div>
+          <div class="row-title">Catch downloads</div>
+          <div class="row-desc">Hold Alt + Click a link to download in browser</div>
         </div>
         <label class="switch">
-          <input type="checkbox" id="toggle-enabled" />
+          <input id="toggle-enabled" type="checkbox" checked />
           <span class="slider"></span>
         </label>
       </div>
@@ -64,67 +61,85 @@
 
       <div class="row">
         <div>
-          <div class="row-title">Show floating video popup</div>
-          <div class="row-desc">Turn off to always hide &amp; download videos from here</div>
+          <div class="row-title">Floating video button</div>
+          <div class="row-desc">Show download button on web video players</div>
         </div>
         <label class="switch">
-          <input type="checkbox" id="toggle-video-popup" />
+          <input id="toggle-video-popup" type="checkbox" checked />
           <span class="slider"></span>
         </label>
       </div>
 
-      <div class="divider"></div>
+      <div id="site-divider" class="divider hidden"></div>
 
-      <div class="row">
-        <div class="row-title">Minimum file size</div>
-        <select id="min-size-select" class="select">
-          <option value="0">All files (0 KB)</option>
-          <option value="100">100 KB+</option>
-          <option value="1024">1 MB+</option>
-          <option value="10240">10 MB+</option>
-          <option value="51200">50 MB+</option>
-        </select>
-      </div>
-
-      <div class="divider hidden" id="site-divider"></div>
-
-      <div class="row hidden" id="site-row">
+      <div id="site-row" class="row hidden">
         <div class="site-meta">
-          <div class="row-title">Current site</div>
-          <div class="row-desc mono truncate" id="site-host"></div>
+          <div id="site-host" class="row-title truncate mono">—</div>
         </div>
-        <button type="button" id="btn-skip-site" class="btn-ghost">Skip site</button>
+        <div class="site-btns">
+          <button id="btn-pause-site" type="button" class="btn-ghost sm">Pause</button>
+          <button id="btn-skip-site" type="button" class="btn-ghost sm">Skip</button>
+        </div>
       </div>
     </section>
 
-    <section class="card">
-      <div class="section-head">
-        <span class="section-label">Recent Captures</span>
-        <button type="button" id="btn-clear-recent" class="link-btn hidden">Clear</button>
+    <!-- Compact Browser-Only Downloads (max 2 rows so popup never stretches) -->
+    <section id="downloads-card" class="card hidden">
+      <div class="card-head">
+        <span id="downloads-label" class="section-label">Recently Downloaded</span>
+        <span id="speed-badge" class="speed-badge hidden"></span>
       </div>
-      <div id="recent-list" class="recent-list">
-        <div class="empty">No browser downloads captured yet.</div>
-      </div>
+      <div id="dl-list" class="stack-list"></div>
     </section>
 
-    <details class="card settings-fold">
-      <summary class="fold-summary">Connection Settings</summary>
-      <div class="fold-body">
-        <label class="field">
-          <span>Local Port</span>
-          <input type="number" id="input-port" min="1024" max="65535" placeholder="45821" />
-        </label>
-        <label class="field">
-          <span>Pairing Token (auto-loaded from app)</span>
-          <input type="password" id="input-token" placeholder="Auto-configured" autocomplete="off" />
-        </label>
-        <div class="fold-actions">
-          <button type="button" id="btn-save-conn" class="btn-primary">Save &amp; Test</button>
-          <button type="button" id="btn-reset-conn" class="btn-ghost">Auto</button>
+    <!-- Collapsible Videos on This Page (only shown when videos are detected!) -->
+    <details id="videos-card" class="card details hidden">
+      <summary class="details-summary">
+        <span id="videos-label">Videos on this page</span>
+        <span class="chevron">▾</span>
+      </summary>
+      <div class="details-body">
+        <div id="videos-list" class="stack-list scroll-list"></div>
+      </div>
+    </details>
+
+    <!-- Collapsed Extra Settings -->
+    <details class="card details">
+      <summary class="details-summary">
+        <span>More settings</span>
+        <span class="chevron">▾</span>
+      </summary>
+      <div class="details-body">
+        <div class="row">
+          <div class="row-title">Catch magnet links</div>
+          <label class="switch">
+            <input id="toggle-magnets" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="row-title">Auto-launch when closed</div>
+          <label class="switch">
+            <input id="toggle-wake" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="row-title">Minimum file size</div>
+          <select id="min-size-select" class="select">
+            <option value="0">All files</option>
+            <option value="100">100 KB+</option>
+            <option value="1024">1 MB+</option>
+            <option value="5120">5 MB+</option>
+            <option value="10240">10 MB+</option>
+          </select>
         </div>
       </div>
     </details>
   </div>
+
   <script src="popup.js"></script>
 </body>
 </html>

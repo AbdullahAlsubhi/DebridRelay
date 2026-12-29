@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   Download,
+  ExternalLink,
   FolderOpen,
   HardDrive,
   Subtitles,
@@ -12,7 +13,7 @@ import {
 import { api } from "../lib/api";
 import { useI18n } from "../lib/i18n";
 import { formatBytes } from "../lib/format";
-import type { DiskSpaceInfo } from "../types";
+import type { DiskSpaceInfo, DownloadTask } from "../types";
 
 export function looksLikeVideoItem(name: string): boolean {
   const n = name.trim();
@@ -46,6 +47,7 @@ interface SaveLocationModalProps {
   open: boolean;
   itemName: string;
   sizeHint?: number;
+  duplicateTask?: DownloadTask | null;
   defaultDir: string;
   recentDirs: string[];
   isAndroid?: boolean;
@@ -54,6 +56,7 @@ interface SaveLocationModalProps {
   defaultAutoSubtitles: boolean;
   defaultSubtitleLanguages: string[];
   onConfirm: (result: SaveLocationResult) => void;
+  onOpenExisting?: (task: DownloadTask) => void;
   onRemoveRecent: (dir: string) => void;
   onCancel: () => void;
 }
@@ -62,6 +65,7 @@ export function SaveLocationModal({
   open,
   itemName,
   sizeHint = 0,
+  duplicateTask = null,
   defaultDir,
   recentDirs,
   isAndroid = false,
@@ -70,6 +74,7 @@ export function SaveLocationModal({
   defaultAutoSubtitles,
   defaultSubtitleLanguages,
   onConfirm,
+  onOpenExisting,
   onRemoveRecent,
   onCancel,
 }: SaveLocationModalProps) {
@@ -195,6 +200,51 @@ export function SaveLocationModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {duplicateTask && (
+            <div className="rounded-xl border border-[#E78A4E]/45 bg-[#E78A4E]/[0.11] p-3.5 space-y-2.5">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="h-4 w-4 text-[#E78A4E] shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-xs font-semibold text-[#EAE0CC]">
+                    {duplicateTask.status === "completed"
+                      ? "You already downloaded this file"
+                      : "This file is already in your downloads"}
+                  </div>
+                  <div dir="auto" className="text-[11px] text-[#D4BE98] truncate" title={duplicateTask.name}>
+                    {duplicateTask.name}
+                    {(duplicateTask.total_bytes || duplicateTask.downloaded_bytes) > 0 && (
+                      <span dir="ltr" className="text-slate-400">
+                        {" · "}
+                        {formatBytes(duplicateTask.total_bytes || duplicateTask.downloaded_bytes)}
+                      </span>
+                    )}
+                  </div>
+                  {duplicateTask.save_dir && (
+                    <div
+                      dir="ltr"
+                      className="text-[10.5px] font-mono text-slate-400 truncate"
+                      title={duplicateTask.file_path || duplicateTask.save_dir}
+                    >
+                      {duplicateTask.save_dir}
+                    </div>
+                  )}
+                </div>
+              </div>
+              {duplicateTask.status === "completed" && onOpenExisting && (
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onOpenExisting(duplicateTask)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E78A4E]/45 bg-[#E78A4E]/20 hover:bg-[#E78A4E]/30 px-3 py-1.5 text-[11px] font-semibold text-[#EAE0CC] cursor-pointer"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Open Existing File</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Editable Path + Browse + Live Free Space (compact read-only on Android when folder prompt is off) */}
           {subtitlesOnlyMobile ? (
             <div className="rounded-xl border border-white/[0.07] bg-[#0b0e16] px-3 py-2 text-[11px] text-slate-400 space-y-1">
@@ -392,7 +442,7 @@ export function SaveLocationModal({
             </div>
           )}
 
-          {!subtitlesOnlyMobile && (
+          {!subtitlesOnlyMobile && askSaveLocation && (
             <label className="flex items-center gap-2 text-xs text-slate-400 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -415,10 +465,20 @@ export function SaveLocationModal({
             <button
               type="submit"
               disabled={Boolean(diskInfo?.warning)}
-              className="min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              className={`min-h-[40px] md:min-h-0 inline-flex items-center gap-1.5 rounded-lg disabled:opacity-45 disabled:cursor-not-allowed px-4 py-2 text-xs font-semibold cursor-pointer ${
+                duplicateTask
+                  ? "bg-[#E78A4E] hover:bg-[#F09B63] text-[#1B1B1E]"
+                  : "bg-emerald-600 hover:bg-emerald-500 text-white"
+              }`}
             >
               <Download className="h-3.5 w-3.5" />
-              <span>{subtitlesOnlyMobile ? t("quickAdd.startDownload") : t("saveLoc.downloadHere")}</span>
+              <span>
+                {duplicateTask
+                  ? "Download Again"
+                  : subtitlesOnlyMobile
+                  ? t("quickAdd.startDownload")
+                  : t("saveLoc.downloadHere")}
+              </span>
             </button>
           </div>
         </form>

@@ -461,9 +461,17 @@ pub async fn enqueue_direct_download(
     save_dir: Option<String>,
     connections: Option<usize>,
     fetch_subtitles: Option<bool>,
+    headers: Option<HashMap<String, String>>,
 ) -> CmdResult<DownloadTask> {
     engine
-        .enqueue_direct_download_with_subs(url, name, save_dir, connections, fetch_subtitles)
+        .enqueue_direct_download_with_headers(
+            url,
+            name,
+            save_dir,
+            connections,
+            fetch_subtitles,
+            headers,
+        )
         .await
         .map_err(err_str)
 }
@@ -633,6 +641,44 @@ pub fn restore_subtitle_backup(
 #[tauri::command]
 pub fn check_ffmpeg_available(engine: State<'_, AppEngine>) -> bool {
     engine.check_ffmpeg_available()
+}
+
+#[tauri::command]
+pub fn get_ytdlp_status(
+    engine: State<'_, AppEngine>,
+) -> debrid_core::downloader::ytdlp::YtdlpStatus {
+    engine.get_ytdlp_status()
+}
+
+#[tauri::command]
+pub async fn install_ytdlp(
+    engine: State<'_, AppEngine>,
+) -> CmdResult<debrid_core::downloader::ytdlp::YtdlpStatus> {
+    engine.install_ytdlp().await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn probe_media_url(
+    engine: State<'_, AppEngine>,
+    url: String,
+) -> CmdResult<debrid_core::downloader::ytdlp::YtdlpMediaInfo> {
+    engine.probe_media_url(&url).await.map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn enqueue_ytdlp_download(
+    engine: State<'_, AppEngine>,
+    url: String,
+    title: Option<String>,
+    format_key: String,
+    ext: Option<String>,
+    save_dir: Option<String>,
+    fetch_subtitles: Option<bool>,
+) -> CmdResult<DownloadTask> {
+    engine
+        .enqueue_ytdlp_download(url, title, format_key, ext, save_dir, fetch_subtitles)
+        .await
+        .map_err(err_str)
 }
 
 // ---- Platform & Android Helpers ----
