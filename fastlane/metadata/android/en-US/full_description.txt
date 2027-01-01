@@ -1,0 +1,9 @@
+DebridRelay is a free, MIT open-source Rust + Tauri v2 download manager, built-in video/audio/playlist downloader, and multi-provider Debrid cloud client. Zero telemetry, zero analytics, no ads, and strictly local.
+
+Key Features:
+- 32-Connection Segmented Rust Download Engine: parallel downloads with SQLite-backed pause and resume, foreground download service, download scheduler, automatic link refresh, and file integrity checksum verification.
+- Built-In Video, Audio & Playlist Downloader: paste or detect video and playlist links, choose resolution (4K, 1440p, 1080p, 720p, 480p) or Audio Only (MP3 / M4A) with native on-device muxing — works without any Debrid account.
+- Multi-Provider Debrid Cloud Manager: connect TorBox, Real-Debrid, AllDebrid, and Premiumize accounts, switch accounts in one click, inspect files and remote ZIP archives, or stream directly to your player.
+- Extensible Plugin & Torznab Search: live Instant Cached indicators with user-installed Python search plugins (Python 3.13 bundled natively on Android) or custom Torznab endpoints.
+- Built-In Subtitles & Audio AutoSync: multi-language subtitle lookup, manual offset control, and built-in audio subtitle auto-sync.
+- 9 Languages & 12 Dark Themes: English, Arabic (full RTL), Spanish, Russian, French, German, Portuguese, Turkish, and Romanian, plus a custom theme editor.

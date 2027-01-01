@@ -1,0 +1,35 @@
+# Maintainer: Abdullah Alsubhi <debridrelay@gmail.com>
+pkgname=debridrelay-bin
+pkgver=0.14.9
+pkgrel=1
+pkgdesc="Native Rust + Tauri v2 Debrid cloud manager, plugin search client, and 32-connection download manager"
+arch=('x86_64')
+url="https://github.com/AbdullahAlsubhi/DebridRelay"
+license=('MIT')
+depends=(
+  'gtk3'
+  'webkit2gtk-4.1'
+  'libayatana-appindicator'
+  'openssl'
+  'hicolor-icon-theme'
+)
+optdepends=(
+  'python: run user-installed Python search plugins'
+)
+provides=('debridrelay')
+conflicts=('debridrelay')
+options=('!strip')
+source_x86_64=(
+  "${pkgname}-${pkgver}.deb::https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v${pkgver}/DebridRelay_${pkgver}_amd64.deb"
+  "LICENSE-${pkgver}::https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/v${pkgver}/LICENSE"
+)
+sha256sums_x86_64=(
+  'cec62214835affb08b05129c57a42d97b57eea5d830e0d3ebe46a8e169291aec'
+  'SKIP'
+)
+
+package() {
+  tar -xf "${srcdir}/data.tar."* -C "${pkgdir}"
+  chmod 755 "${pkgdir}/usr/bin/debridrelay"
+  install -Dm644 "${srcdir}/LICENSE-${pkgver}" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

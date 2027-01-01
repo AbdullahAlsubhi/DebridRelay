@@ -20,6 +20,9 @@
   <a href="https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/">
     <img src="https://img.shields.io/badge/EXTENSION-FIREFOX_ADD--ONS-151518?style=for-the-badge&logo=firefoxbrowser&logoColor=E78A4E&labelColor=151518" alt="Install DebridRelay Browser Extension on Firefox Add-ons" />
   </a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.debridrelay.desktop%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAbdullahAlsubhi%2FDebridRelay%22%2C%22author%22%3A%22AbdullahAlsubhi%22%2C%22name%22%3A%22DebridRelay%22%7D">
+    <img src="https://img.shields.io/badge/ANDROID-OBTAINIUM-151518?style=for-the-badge&logo=android&logoColor=E78A4E&labelColor=151518" alt="Get DebridRelay on Obtainium" />
+  </a>
   <a href="#quick-install">
     <img src="https://img.shields.io/badge/INSTALL-1--LINE-151518?style=for-the-badge&logo=windowsterminal&logoColor=E78A4E&labelColor=151518" alt="Quick Install" />
   </a>
@@ -58,6 +61,12 @@ Run this one-liner in **PowerShell** to download the latest Windows release, ver
 irm https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/install.ps1 | iex
 ```
 
+### macOS (Homebrew Cask)
+
+```bash
+brew install --cask abdullahalsubhi/tap/debridrelay
+```
+
 ### macOS &amp; Linux (Universal `.dmg` / AppImage)
 
 ```bash
@@ -71,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
 | **Windows (x64)** | NSIS Installer (`*-setup.exe`) · MSI (`*.msi`) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **macOS (Apple Silicon &amp; Intel)** | Universal `*_universal.dmg` (M1–M4 + Intel) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Linux (x86_64)** | `*.AppImage` (with `.zsync` AppImageUpdate support) · `*.deb` · `*.rpm` | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
-| **Android (arm64-v8a)** | Signed `*_android_arm64-v8a.apk` (Android 7.0+) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
+| **Android (arm64-v8a)** | Signed `*_android_arm64-v8a.apk` (Android 7.0+) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) · [Obtainium 1-Click](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.debridrelay.desktop%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAbdullahAlsubhi%2FDebridRelay%22%2C%22author%22%3A%22AbdullahAlsubhi%22%2C%22name%22%3A%22DebridRelay%22%7D) |
 | **Browser Extension** | Chrome · Brave · Edge · Opera · Vivaldi · Firefox (`v2.0.2`) | [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) · [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/) · [ZIPs](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Verification** | `SHA256SUMS.txt` | [Checksums](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 

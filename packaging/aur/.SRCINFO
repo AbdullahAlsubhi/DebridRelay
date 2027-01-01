@@ -1,0 +1,22 @@
+pkgbase = debridrelay-bin
+	pkgdesc = Native Rust + Tauri v2 Debrid cloud manager, plugin search client, and 32-connection download manager
+	pkgver = 0.14.9
+	pkgrel = 1
+	url = https://github.com/AbdullahAlsubhi/DebridRelay
+	arch = x86_64
+	license = MIT
+	depends = gtk3
+	depends = webkit2gtk-4.1
+	depends = libayatana-appindicator
+	depends = openssl
+	depends = hicolor-icon-theme
+	optdepends = python: run user-installed Python search plugins
+	provides = debridrelay
+	conflicts = debridrelay
+	options = !strip
+	source_x86_64 = debridrelay-bin-0.14.9.deb::https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v0.14.9/DebridRelay_0.14.9_amd64.deb
+	source_x86_64 = LICENSE-0.14.9::https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/v0.14.9/LICENSE
+	sha256sums_x86_64 = cec62214835affb08b05129c57a42d97b57eea5d830e0d3ebe46a8e169291aec
+	sha256sums_x86_64 = SKIP
+
+pkgname = debridrelay-bin
