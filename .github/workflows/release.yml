@@ -305,10 +305,10 @@ jobs:
           sed 's/^          //' <<EOF > "$NOTES_FILE"
           ## What's New in ${TAG}
 
-          - **macOS Universal (Apple Silicon & Intel):** Native \`*_universal.dmg\` with LaunchAgent autostart, browser native messaging (Chrome, Brave, Edge, Arc, Vivaldi, Firefox), \`pbpaste\` clipboard monitor, Dock reopen, IINA/mpv/VLC playback, and 1-command \`install.sh\` setup.
-          - **Download Scheduler:** Schedule active transfer windows by hour and weekday (**Settings → Downloads**), automatically pausing or throttling outside scheduled hours with a live status pill in **Downloads**.
-          - **Smarter Clipboard Auto-Monitor:** Detects copied web video & playlist URLs (plus magnets, Debrid links, and direct files) and opens the quality/playlist picker in one click — no Debrid account required.
-          - **Browser Extension v2.0.2:** Live on [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/) with zero-click native connect, floating video pill, and CMAF/HLS capture fix.
+          - **Smart In-App Extension Prompt:** Automatically suggests the official [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/) extensions on **Home** and empty **Downloads** — and hides itself automatically as soon as your extension connects.
+          - **Zero-Config Extension Settings:** Removed the manual token UI in **Settings → Browser Extension** and added side-by-side 1-click Chrome Web Store and Firefox Add-ons install buttons (with manual unpacked tools neatly tucked under a collapsed section).
+          - **Updated Default Search Placeholders:** Cleaned up default search placeholders across all 8 built-in languages.
+          - **Includes Everything from \`v0.14.7\`:** macOS Universal \`*_universal.dmg\` (Apple Silicon & Intel), **Download Scheduler**, smarter **Clipboard Auto-Monitor** for web videos & playlists, and Browser Extension \`v2.0.2\`.
 
           ---
 
