@@ -170,6 +170,7 @@ const LANGUAGE_CODES: { code: string; labelKey: TranslationKey }[] = [
   { code: "POR", labelKey: "search.lang.POR" },
   { code: "KOR", labelKey: "search.lang.KOR" },
   { code: "TUR", labelKey: "search.lang.TUR" },
+  { code: "ROM", labelKey: "search.lang.ROM" },
   { code: "HIN", labelKey: "search.lang.HIN" },
   { code: "CHI", labelKey: "search.lang.CHI" },
 ];
@@ -1667,7 +1668,12 @@ export const SearchView = memo(function SearchView({
                     className="rounded-lg border border-amber-500/35 bg-amber-500/15 px-3 py-1.5 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
                   >
                     {t("search.searchWithLang", {
-                      word: languageFilter === "ARA" ? "arabic" : languageFilter.toLowerCase(),
+                      word:
+                        languageFilter === "ARA"
+                          ? "arabic"
+                          : languageFilter === "ROM"
+                          ? "romanian"
+                          : languageFilter.toLowerCase(),
                     })}
                   </button>
                   <button

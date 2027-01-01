@@ -147,6 +147,7 @@ export const EN = {
   "search.lang.POR": "Portuguese (POR)",
   "search.lang.KOR": "Korean (KOR)",
   "search.lang.TUR": "Turkish (TUR)",
+  "search.lang.ROM": "Romanian (ROM)",
   "search.lang.HIN": "Hindi (HIN)",
   "search.lang.CHI": "Chinese (CHI)",
   "search.cachedCount": "Cached ({count})",
@@ -427,6 +428,7 @@ export const EN = {
   "sublang.fa": "Persian",
   "sublang.nl": "Dutch",
   "sublang.pl": "Polish",
+  "sublang.ro": "Romanian",
 
   // Quick Add modal
   "quickAdd.title": "Quick Add",

@@ -137,6 +137,7 @@ const SUBTITLE_LANGS: { code: string; label: string }[] = [
   { code: "fa", label: "Persian" },
   { code: "nl", label: "Dutch" },
   { code: "pl", label: "Polish" },
+  { code: "ro", label: "Romanian" },
 ];
 
 function Switch({

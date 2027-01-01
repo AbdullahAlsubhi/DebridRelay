@@ -149,6 +149,7 @@ export const AR: Record<TranslationKey, string> = {
   "search.lang.POR": "البرتغالية (POR)",
   "search.lang.KOR": "الكورية (KOR)",
   "search.lang.TUR": "التركية (TUR)",
+  "search.lang.ROM": "الرومانية (ROM)",
   "search.lang.HIN": "الهندية (HIN)",
   "search.lang.CHI": "الصينية (CHI)",
   "search.cachedCount": "مخزّن ({count})",
@@ -429,6 +430,7 @@ export const AR: Record<TranslationKey, string> = {
   "sublang.fa": "الفارسية",
   "sublang.nl": "الهولندية",
   "sublang.pl": "البولندية",
+  "sublang.ro": "الرومانية",
 
   // Quick Add modal
   "quickAdd.title": "إضافة سريعة",

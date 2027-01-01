@@ -394,7 +394,7 @@ export interface QuickActionOutcome {
 
 export type SpeedUnit = "mbps" | "mbs";
 
-export type AppLanguage = "en" | "ar" | "es" | "ru" | "fr" | "de" | "pt" | "tr";
+export type AppLanguage = "en" | "ar" | "es" | "ru" | "fr" | "de" | "pt" | "tr" | "ro";
 
 export type AppTheme =
   | "dark"

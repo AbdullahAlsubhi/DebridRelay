@@ -532,6 +532,14 @@ pub fn detect_languages(title: &str) -> Vec<String> {
                 Regex::new(r"(?i)(?:^|[\s.\-_(\[+/,])(tur|turkish)(?:$|[\s.\-_)\]+/,])").unwrap(),
             ),
             (
+                "ROM",
+                Regex::new(r"(?i)(?:^|[\s.\-_(\[+/,])(rom|ron|rum|romanian|ro-?sub|rosub|subtitrat|dublat)(?:$|[\s.\-_)\]+/,])").unwrap(),
+            ),
+            (
+                "ROM",
+                Regex::new(r"(?:^|[\s.\-_(\[+/,])(RO)(?:$|[\s.\-_)\]+/,])").unwrap(),
+            ),
+            (
                 "HIN",
                 Regex::new(r"(?i)(?:^|[\s.\-_(\[+/,])(hin|hindi)(?:$|[\s.\-_)\]+/,])").unwrap(),
             ),

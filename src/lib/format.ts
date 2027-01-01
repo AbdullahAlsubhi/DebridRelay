@@ -67,6 +67,7 @@ const ETA_UNITS: Record<AppLanguage, { h: string; m: string; s: string }> = {
   de: { h: "h", m: "m", s: "s" },
   pt: { h: "h", m: "m", s: "s" },
   tr: { h: "sa", m: "dk", s: "sn" },
+  ro: { h: "h", m: "m", s: "s" },
 };
 
 export function formatEta(seconds: number | null | undefined): string {
@@ -94,6 +95,7 @@ const REL_TEXT: Record<
   de: { now: "gerade eben", m: "vor {n}m", h: "vor {n}h", d: "vor {n}T", mo: "vor {n} Mon.", locale: "de-DE" },
   pt: { now: "agora", m: "há {n}m", h: "há {n}h", d: "há {n}d", mo: "há {n} meses", locale: "pt-BR" },
   tr: { now: "şimdi", m: "{n}dk önce", h: "{n}sa önce", d: "{n}g önce", mo: "{n}ay önce", locale: "tr-TR" },
+  ro: { now: "chiar acum", m: "acum {n}m", h: "acum {n}h", d: "acum {n}z", mo: "acum {n} luni", locale: "ro-RO" },
 };
 
 export function formatRelativeDate(iso: string | null | undefined): string {
@@ -529,6 +531,7 @@ const SUB_TEXT: Record<
   de: { checking: "Tarif wird geprüft…", expired: "Abgelaufen", today: "Läuft heute ab", lifetime: "Lebenslang", free: "Kostenloser Tarif" },
   pt: { checking: "Verificando plano…", expired: "Expirado", today: "Expira hoje", lifetime: "Vitalício", free: "Plano gratuito" },
   tr: { checking: "Plan kontrol ediliyor…", expired: "Süresi doldu", today: "Bugün sona eriyor", lifetime: "Ömür boyu", free: "Ücretsiz plan" },
+  ro: { checking: "Se verifică abonamentul…", expired: "Expirat", today: "Expiră azi", lifetime: "Pe viață", free: "Plan gratuit" },
 };
 
 export function formatSubscriptionDays(info: UserAccountInfo | null | undefined): string {
@@ -562,6 +565,9 @@ export function formatSubscriptionDays(info: UserAccountInfo | null | undefined)
         ptOne: "1 dia restante",
         ptOther: "{n} dias restantes",
         trOther: "{n} gün kaldı",
+        roOne: "1 zi rămasă",
+        roFew: "{n} zile rămase",
+        roOther: "{n} de zile rămase",
       });
     }
   }

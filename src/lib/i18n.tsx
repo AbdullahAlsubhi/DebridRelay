@@ -8,6 +8,7 @@ import { FR } from "./locales/fr";
 import { DE } from "./locales/de";
 import { PT } from "./locales/pt";
 import { TR } from "./locales/tr";
+import { RO } from "./locales/ro";
 
 export type { TranslationKey };
 
@@ -30,6 +31,7 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
   { code: "de", badge: "DE", nativeName: "Deutsch", dir: "ltr" },
   { code: "pt", badge: "PT", nativeName: "Português", dir: "ltr" },
   { code: "tr", badge: "TR", nativeName: "Türkçe", dir: "ltr" },
+  { code: "ro", badge: "RO", nativeName: "Română", dir: "ltr" },
 ];
 
 const DICTS: Record<AppLanguage, Record<TranslationKey, string>> = {
@@ -41,6 +43,7 @@ const DICTS: Record<AppLanguage, Record<TranslationKey, string>> = {
   de: DE,
   pt: PT,
   tr: TR,
+  ro: RO,
 };
 
 let activeLanguage: AppLanguage = "en";
@@ -108,9 +111,12 @@ export interface PluralForms {
   ptOne?: string;
   ptOther?: string;
   trOther?: string;
+  roOne?: string;
+  roFew?: string;
+  roOther?: string;
 }
 
-/** Proper plural formatter across English, Arabic (4-form), Russian (3-form Slavic), ES, FR, DE, PT, and TR. */
+/** Proper plural formatter across English, Arabic (4-form), Russian (3-form Slavic), Romanian (3-form CLDR), ES, FR, DE, PT, and TR. */
 export function formatPlural(
   lang: AppLanguage,
   count: number,
@@ -153,6 +159,15 @@ export function formatPlural(
     case "tr":
       if (forms.trOther) return sub(forms.trOther);
       break;
+    case "ro": {
+      if (forms.roOne && forms.roFew && forms.roOther) {
+        if (n === 1) return sub(forms.roOne);
+        const mod100 = n % 100;
+        if (n === 0 || (mod100 >= 1 && mod100 <= 19)) return sub(forms.roFew);
+        return sub(forms.roOther);
+      }
+      break;
+    }
     default:
       break;
   }
@@ -228,6 +243,9 @@ export const COUNT_FILES: PluralForms = {
   ptOne: "{n} arquivo",
   ptOther: "{n} arquivos",
   trOther: "{n} dosya",
+  roOne: "{n} fișier",
+  roFew: "{n} fișiere",
+  roOther: "{n} de fișiere",
 };
 
 export const COUNT_RESULTS: PluralForms = {
@@ -250,6 +268,9 @@ export const COUNT_RESULTS: PluralForms = {
   ptOne: "{n} resultado",
   ptOther: "{n} resultados",
   trOther: "{n} sonuç",
+  roOne: "{n} rezultat",
+  roFew: "{n} rezultate",
+  roOther: "{n} de rezultate",
 };
 
 export const COUNT_ITEMS: PluralForms = {
@@ -271,6 +292,9 @@ export const COUNT_ITEMS: PluralForms = {
   ptOne: "{n} item",
   ptOther: "{n} itens",
   trOther: "{n} öğe",
+  roOne: "{n} element",
+  roFew: "{n} elemente",
+  roOther: "{n} de elemente",
 };
 
 export const COUNT_SEEDS: PluralForms = {
@@ -293,6 +317,9 @@ export const COUNT_SEEDS: PluralForms = {
   ptOne: "{n} seed",
   ptOther: "{n} seeds",
   trOther: "{n} kaynak",
+  roOne: "{n} seeder",
+  roFew: "{n} seederi",
+  roOther: "{n} de seederi",
 };
 
 export const COUNT_DOWNLOADS: PluralForms = {
@@ -314,6 +341,9 @@ export const COUNT_DOWNLOADS: PluralForms = {
   ptOne: "{n} download",
   ptOther: "{n} downloads",
   trOther: "{n} indirme",
+  roOne: "{n} descărcare",
+  roFew: "{n} descărcări",
+  roOther: "{n} de descărcări",
 };
 
 export const COUNT_MATCHES: PluralForms = {
@@ -335,6 +365,9 @@ export const COUNT_MATCHES: PluralForms = {
   ptOne: "{n} nova correspondência",
   ptOther: "{n} novas correspondências",
   trOther: "{n} yeni eşleşme",
+  roOne: "{n} rezultat nou",
+  roFew: "{n} rezultate noi",
+  roOther: "{n} de rezultate noi",
 };
 
 export const COUNT_SUBTITLES: PluralForms = {
@@ -356,6 +389,9 @@ export const COUNT_SUBTITLES: PluralForms = {
   ptOne: "{n} legenda",
   ptOther: "{n} legendas",
   trOther: "{n} altyazı",
+  roOne: "{n} subtitrare",
+  roFew: "{n} subtitrări",
+  roOther: "{n} de subtitrări",
 };
 
 interface I18nContextValue {

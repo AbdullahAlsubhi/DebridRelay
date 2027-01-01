@@ -2687,6 +2687,29 @@ mod tests {
         // Must NOT falsely match "ara" inside "Avatar" or "Character"
         let l3 = detect_languages("Avatar.2009.Character.Featurette.1080p.BluRay");
         assert!(!l3.contains(&"ARA".to_string()));
+
+        // Romanian language detection (case-insensitive tokens + uppercase RO, no false match on "Chrome")
+        let l4 = detect_languages("Dune.2024.1080p.WEB-DL.ROSUB.Romanian-GRP");
+        assert!(l4.contains(&"ROM".to_string()));
+        let l5 = detect_languages("Movie.2024.1080p.RO.Subs");
+        assert!(l5.contains(&"ROM".to_string()));
+        let l6 = detect_languages("Chrome.Browser.2024.Release");
+        assert!(!l6.contains(&"ROM".to_string()));
+
+        // Romanian subtitle language spec + CP1250 legacy decoding
+        let ro_spec = crate::subtitles::providers::lookup_lang("ro").expect("ro spec");
+        assert_eq!(ro_spec.iso2, "rum");
+        assert_eq!(ro_spec.subdl, "RO");
+        assert_eq!(
+            crate::subtitles::providers::lookup_lang("ron").map(|s| s.iso1),
+            Some("ro")
+        );
+        // Windows-1250 bytes for "Română" (R o m 0xE2 n 0xE3)
+        let cp1250_bytes = b"Rom\xE2n\xE3";
+        assert_eq!(
+            crate::subtitles::providers::decode_subtitle_bytes(cp1250_bytes, "ro"),
+            "Română"
+        );
     }
 
     #[test]

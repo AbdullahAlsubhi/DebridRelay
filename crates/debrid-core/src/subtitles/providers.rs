@@ -45,13 +45,15 @@ pub const SUPPORTED_LANGUAGES: &[LangSpec] = &[
     LangSpec { iso1: "fa", iso2: "per", subdl: "FA", subf2m: "farsi_persian", yify: "Farsi/Persian", display: "Persian" },
     LangSpec { iso1: "nl", iso2: "dut", subdl: "NL", subf2m: "dutch", yify: "Dutch", display: "Dutch" },
     LangSpec { iso1: "pl", iso2: "pol", subdl: "PL", subf2m: "polish", yify: "Polish", display: "Polish" },
+    LangSpec { iso1: "ro", iso2: "rum", subdl: "RO", subf2m: "romanian", yify: "Romanian", display: "Romanian" },
 ];
 
 pub fn lookup_lang(code: &str) -> Option<&'static LangSpec> {
     let lower = code.trim().to_lowercase();
+    let normalized = if lower == "ron" { "rum" } else { lower.as_str() };
     SUPPORTED_LANGUAGES
         .iter()
-        .find(|l| l.iso1 == lower || l.iso2 == lower || l.subf2m == lower)
+        .find(|l| l.iso1 == normalized || l.iso2 == normalized || l.subf2m == normalized)
 }
 
 pub fn score_release_match(release_name: &str, media: &ParsedMedia, hash_matched: bool) -> i32 {
@@ -130,10 +132,11 @@ pub async fn search_opensubtitles_v3(
         }
 
         let lang_code = sub.lang.to_lowercase();
+        let norm_code = if lang_code == "ron" { "rum" } else { lang_code.as_str() };
         let Some(spec) = languages
             .iter()
             .copied()
-            .find(|l| l.iso2 == lang_code || l.iso1 == lang_code)
+            .find(|l| l.iso2 == norm_code || l.iso1 == norm_code)
         else {
             continue;
         };
@@ -665,7 +668,7 @@ pub fn decode_subtitle_bytes(bytes: &[u8], language: &str) -> String {
         "ar" | "ara" | "fa" | "per" => encoding_rs::WINDOWS_1256,
         "ru" | "rus" => encoding_rs::WINDOWS_1251,
         "tr" | "tur" => encoding_rs::WINDOWS_1254,
-        "pl" | "pol" => encoding_rs::WINDOWS_1250,
+        "pl" | "pol" | "ro" | "rum" | "ron" => encoding_rs::WINDOWS_1250,
         "ja" | "jpn" => encoding_rs::SHIFT_JIS,
         "zh" | "chi" => encoding_rs::GBK,
         "ko" | "kor" => encoding_rs::EUC_KR,

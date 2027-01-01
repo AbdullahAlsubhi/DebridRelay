@@ -149,6 +149,7 @@ export const PT: Record<TranslationKey, string> = {
   "search.lang.POR": "Português (POR)",
   "search.lang.KOR": "Coreano (KOR)",
   "search.lang.TUR": "Turco (TUR)",
+  "search.lang.ROM": "Romeno (ROM)",
   "search.lang.HIN": "Hindi (HIN)",
   "search.lang.CHI": "Chinês (CHI)",
   "search.cachedCount": "Em cache ({count})",
@@ -429,6 +430,7 @@ export const PT: Record<TranslationKey, string> = {
   "sublang.fa": "Persa",
   "sublang.nl": "Holandês",
   "sublang.pl": "Polonês",
+  "sublang.ro": "Romeno",
 
   // Quick Add modal
   "quickAdd.title": "Adição rápida",

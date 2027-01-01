@@ -149,6 +149,7 @@ export const TR: Record<TranslationKey, string> = {
   "search.lang.POR": "Portekizce (POR)",
   "search.lang.KOR": "Korece (KOR)",
   "search.lang.TUR": "Türkçe (TUR)",
+  "search.lang.ROM": "Rumence (ROM)",
   "search.lang.HIN": "Hintçe (HIN)",
   "search.lang.CHI": "Çince (CHI)",
   "search.cachedCount": "Önbellekte ({count})",
@@ -429,6 +430,7 @@ export const TR: Record<TranslationKey, string> = {
   "sublang.fa": "Farsça",
   "sublang.nl": "Felemenkçe",
   "sublang.pl": "Lehçe",
+  "sublang.ro": "Rumence",
 
   // Quick Add modal
   "quickAdd.title": "Hızlı Ekle",

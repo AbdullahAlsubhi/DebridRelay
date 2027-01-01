@@ -98,7 +98,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
   </tr>
   <tr>
     <th align="center">Unified Home Dashboard</th>
-    <th align="center">Full Arabic RTL &amp; 8 Built-In Languages</th>
+    <th align="center">Full Arabic RTL &amp; 9 Built-In Languages</th>
   </tr>
   <tr>
     <td><img src="docs/images/screen-home.png" alt="DebridRelay Home dashboard combining Search, live Downloads, and Cloud" /></td>
@@ -143,8 +143,8 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
   - Intercepts browser downloads with authenticated cookies/headers, supports **Alt + Click** bypass and 1-click magnet links, **Pause / Skip** per site, and a draggable, minimizable floating video button that binds to each web `<video>` player with **Video (MP4)**, **Audio Only (MP3)**, and **More qualities** multi-resolution HLS capture over 8 parallel Rust connections. See [PRIVACY.md](PRIVACY.md).
 - **Subtitle Fetch &amp; Audio AutoSync**
   - Multi-language subtitle lookup, backup/restore, manual timing offset, and built-in audio-VAD subtitle auto-sync.
-- **8 Built-In Languages (Full Arabic RTL) &amp; 12 Dark Themes + Custom Theme**
-  - Native support for English, **العربية** (full right-to-left layout), Español, Русский, Français, Deutsch, Português, and Türkçe.
+- **9 Built-In Languages (Full Arabic RTL) &amp; 12 Dark Themes + Custom Theme**
+  - Native support for English, **العربية** (full right-to-left layout), Español, Русский, Français, Deutsch, Português, Türkçe, and **Română**.
   - Ships with **Matte Graphite** as the default theme plus **11 additional dark presets** (True OLED Black, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro, Tokyo Night, Solarized Dark, and Vesper) and a **Custom Theme** color editor.
 - **Cross-Platform &amp; Seamless In-App Updates**
   - **Windows** (`x64` NSIS / MSI), **macOS** (Apple Silicon &amp; Intel Universal `.dmg` with LaunchAgent autostart, native browser messaging, `pbpaste`, and IINA/mpv/VLC playback), **Linux** (`AppImage` with embedded `AppImageUpdate` `.zsync` delta metadata, `.deb`, and `.rpm` with native `mpv`/`vlc`, Wayland/X11 clipboard, `systemctl`, XDG handlers), and **Android** (`arm64-v8a` APK with foreground download service and adaptive icons).
