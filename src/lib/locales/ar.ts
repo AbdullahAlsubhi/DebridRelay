@@ -946,4 +946,10 @@ export const AR: Record<TranslationKey, string> = {
   "settings.browserExtReady": "جاهز",
   "settings.browserExtZeroConfigHint": "تتصل تلقائياً فور التثبيت — بدون رمز أو إعداد يدوي.",
   "settings.browserExtManualInstall": "تثبيت يدوي / للمطورين",
+  "settings.browserExtConnected": "متصل",
+  "home.extSuggestTitle": "التقط تنزيلات المتصفح ومقاطع الويب بنقرة واحدة",
+  "home.extSuggestDesc": "ثبّت إضافة DebridRelay المجانية — تتصل تلقائياً بدون أي إعداد.",
+  "home.extChromeBtn": "Chrome / Brave / Edge",
+  "home.extFirefoxBtn": "Firefox",
+  "downloads.extEmptyHint": "أو ثبّت إضافة المتصفح المجانية لالتقاط التنزيلات ومقاطع الويب تلقائياً:",
 };

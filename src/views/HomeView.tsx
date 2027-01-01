@@ -55,6 +55,7 @@ interface HomeViewProps {
   cloudItems: CloudItem[];
   speedUnit: SpeedUnit;
   isAndroid?: boolean;
+  extensionConnected?: boolean;
   recentSearches: string[];
   onRemoveRecentSearch: (query: string) => void;
   onClearRecentSearches: () => void;
@@ -97,6 +98,7 @@ export const HomeView = memo(function HomeView({
   cloudItems,
   speedUnit,
   isAndroid = false,
+  extensionConnected = false,
   recentSearches,
   onRemoveRecentSearch,
   onClearRecentSearches,
@@ -116,6 +118,13 @@ export const HomeView = memo(function HomeView({
   const [apiTipDismissed, setApiTipDismissed] = useState<boolean>(() => {
     try {
       return sessionStorage.getItem("debridrelay_api_tip_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [extBannerDismissed, setExtBannerDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("debridrelay_ext_banner_dismissed") === "1";
     } catch {
       return false;
     }
@@ -233,6 +242,69 @@ export const HomeView = memo(function HomeView({
           </div>
         </div>
 
+        {/* Smart Browser Extension Suggestion (desktop only; auto-hides permanently once extension connects!) */}
+        {!isAndroid && !extensionConnected && !extBannerDismissed && (
+          <div
+            role="status"
+            className="db-banner-enter flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E78A4E]/30 bg-[#222226] px-3.5 py-2.5 text-xs"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#E78A4E]/30 bg-[#E78A4E]/12 text-[#E78A4E]">
+                <Puzzle className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-semibold text-[#EAE0CC] leading-tight">
+                  {t("home.extSuggestTitle")}
+                </div>
+                <div className="text-[11px] text-[#99896E] mt-0.5 leading-snug">
+                  {t("home.extSuggestDesc")}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  api.openExternalUrl(
+                    "https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja"
+                  )
+                }
+                className="db-press inline-flex items-center gap-1.5 rounded-lg bg-[#E78A4E] hover:bg-[#EE9A63] px-3 py-1.5 text-[11px] font-semibold text-[#1B1B1E] cursor-pointer"
+              >
+                <span>{t("home.extChromeBtn")}</span>
+                <ExternalLink className="h-3 w-3 opacity-80" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  api.openExternalUrl(
+                    "https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/"
+                  )
+                }
+                className="db-press inline-flex items-center gap-1.5 rounded-lg border border-[#D4BE98]/22 bg-[#1B1B1E] hover:bg-[#2A2A2F] px-3 py-1.5 text-[11px] font-semibold text-[#EAE0CC] cursor-pointer"
+              >
+                <span>{t("home.extFirefoxBtn")}</span>
+                <ExternalLink className="h-3 w-3 opacity-75" />
+              </button>
+              <button
+                type="button"
+                aria-label={t("home.dismissTip")}
+                onClick={() => {
+                  setExtBannerDismissed(true);
+                  try {
+                    localStorage.setItem("debridrelay_ext_banner_dismissed", "1");
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="rounded-lg p-1 text-[#99896E] hover:text-[#EAE0CC] hover:bg-[#D4BE98]/10 cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Calm Non-Blocking Welcome / Optional Debrid Tip (direct & video downloads work immediately!) */}
         {!activeAccount && !apiTipDismissed && (
           <div
@@ -247,21 +319,6 @@ export const HomeView = memo(function HomeView({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {!isAndroid && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    api.openExternalUrl(
-                      "https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja"
-                    )
-                  }
-                  className="db-press inline-flex items-center gap-1.5 rounded-lg bg-[#E78A4E] hover:bg-[#EE9A63] px-3 py-1.5 text-[11px] font-semibold text-[#1B1B1E] cursor-pointer"
-                >
-                  <Puzzle className="h-3.5 w-3.5" />
-                  <span>{t("home.installExtension")}</span>
-                  <ExternalLink className="h-3 w-3 opacity-80" />
-                </button>
-              )}
               <button
                 type="button"
                 onClick={() => onNavigate("settings")}

@@ -480,6 +480,7 @@ export interface BrowserBridgeStatus {
   token: string;
   extension_dir: string;
   firefox_extension_dir: string;
+  extension_connected?: boolean;
   error: string | null;
 }
 

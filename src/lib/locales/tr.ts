@@ -946,4 +946,10 @@ export const TR: Record<TranslationKey, string> = {
   "settings.browserExtReady": "Hazır",
   "settings.browserExtZeroConfigHint": "Yüklendikten sonra otomatik bağlanır — belirteç veya kurulum gerekmez.",
   "settings.browserExtManualInstall": "Manuel / geliştirici kurulumu",
+  "settings.browserExtConnected": "Bağlı",
+  "home.extSuggestTitle": "Tarayıcı indirmelerini ve web videolarını tek tıkla yakalayın",
+  "home.extSuggestDesc": "Ücretsiz DebridRelay uzantısını yükleyin — kurulum gerekmeden otomatik bağlanır.",
+  "home.extChromeBtn": "Chrome / Brave / Edge",
+  "home.extFirefoxBtn": "Firefox",
+  "downloads.extEmptyHint": "Veya indirmeleri ve web videolarını otomatik yakalamak için ücretsiz tarayıcı uzantısını yükleyin:",
 };

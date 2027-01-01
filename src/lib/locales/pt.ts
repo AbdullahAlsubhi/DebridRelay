@@ -946,4 +946,10 @@ export const PT: Record<TranslationKey, string> = {
   "settings.browserExtReady": "Pronto",
   "settings.browserExtZeroConfigHint": "Conecta automaticamente após instalar — sem token ou configuração.",
   "settings.browserExtManualInstall": "Instalação manual / desenvolvedor",
+  "settings.browserExtConnected": "Conectada",
+  "home.extSuggestTitle": "Capture downloads do navegador e vídeos da web em 1 clique",
+  "home.extSuggestDesc": "Instale a extensão gratuita do DebridRelay — conecta automaticamente, sem configuração.",
+  "home.extChromeBtn": "Chrome / Brave / Edge",
+  "home.extFirefoxBtn": "Firefox",
+  "downloads.extEmptyHint": "Ou instale a extensão gratuita do navegador para capturar downloads e vídeos automaticamente:",
 };

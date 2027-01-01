@@ -1777,7 +1777,9 @@ export const SettingsView = memo(function SettingsView({
                           }`}
                         />
                         {bridgeStatus.running
-                          ? t("settings.browserExtReady")
+                          ? bridgeStatus.extension_connected
+                            ? t("settings.browserExtConnected")
+                            : t("settings.browserExtReady")
                           : t("settings.browserExtOffline")}
                       </span>
                     )}
@@ -1815,7 +1817,7 @@ export const SettingsView = memo(function SettingsView({
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() =>
@@ -1828,9 +1830,21 @@ export const SettingsView = memo(function SettingsView({
                       <ExternalLink className="h-3.5 w-3.5" />
                       <span>Chrome Web Store</span>
                     </button>
-                    <span className="text-[11px] text-[#99896E]">
-                      {t("settings.browserExtZeroConfigHint")}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api.openExternalUrl(
+                          "https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/"
+                        )
+                      }
+                      className={btnGhostCls}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Firefox Add-ons</span>
+                    </button>
+                  </div>
+                  <div className="text-[11px] text-[#99896E]">
+                    {t("settings.browserExtZeroConfigHint")}
                   </div>
 
                   <details className="group rounded-lg border border-[#D4BE98]/10 bg-[#161619]">

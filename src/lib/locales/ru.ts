@@ -946,4 +946,10 @@ export const RU: Record<TranslationKey, string> = {
   "settings.browserExtReady": "Готово",
   "settings.browserExtZeroConfigHint": "Подключается автоматически после установки — без токена и настройки.",
   "settings.browserExtManualInstall": "Ручная установка / для разработчиков",
+  "settings.browserExtConnected": "Подключено",
+  "home.extSuggestTitle": "Перехватывайте загрузки браузера и веб-видео в 1 клик",
+  "home.extSuggestDesc": "Установите бесплатное расширение DebridRelay — подключается автоматически, без настройки.",
+  "home.extChromeBtn": "Chrome / Brave / Edge",
+  "home.extFirefoxBtn": "Firefox",
+  "downloads.extEmptyHint": "Или установите бесплатное расширение браузера для автоматического перехвата загрузок и видео:",
 };

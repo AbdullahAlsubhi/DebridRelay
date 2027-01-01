@@ -944,6 +944,12 @@ export const EN = {
   "settings.browserExtReady": "Ready",
   "settings.browserExtZeroConfigHint": "Connects automatically once installed — no token or setup needed.",
   "settings.browserExtManualInstall": "Manual / developer install",
+  "settings.browserExtConnected": "Connected",
+  "home.extSuggestTitle": "Catch browser downloads & web videos in 1 click",
+  "home.extSuggestDesc": "Install the free DebridRelay extension — connects automatically, zero setup.",
+  "home.extChromeBtn": "Chrome / Brave / Edge",
+  "home.extFirefoxBtn": "Firefox",
+  "downloads.extEmptyHint": "Or install the free browser extension to catch downloads & web videos automatically:",
 } as const;
 
 export type TranslationKey = keyof typeof EN;

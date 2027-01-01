@@ -32,6 +32,7 @@ import {
   Play,
   Plus,
   Power,
+  Puzzle,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -74,6 +75,7 @@ interface DownloadsViewProps {
   defaultDownloadDir?: string;
   onToggleOneByOne: () => void;
   isAndroid?: boolean;
+  extensionConnected?: boolean;
   powerAction: PowerAction;
   onPowerActionChange: (action: PowerAction) => void;
   schedulerSettings?: AppSettings;
@@ -417,6 +419,7 @@ export const DownloadsView = memo(function DownloadsView({
   defaultDownloadDir = "",
   onToggleOneByOne,
   isAndroid = false,
+  extensionConnected = false,
   powerAction,
   onPowerActionChange,
   schedulerSettings,
@@ -1774,6 +1777,40 @@ export const DownloadsView = memo(function DownloadsView({
             <p className="mt-1 max-w-sm text-xs text-slate-500">
               {isAndroid ? t("downloads.emptyMobile") : t("downloads.emptyDesktop")}
             </p>
+            {!isAndroid && !extensionConnected && (
+              <div className="mt-4 flex flex-col items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] text-[#99896E]">
+                  <Puzzle className="h-3.5 w-3.5 text-[#E78A4E]" />
+                  <span>{t("downloads.extEmptyHint")}</span>
+                </span>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      api.openExternalUrl(
+                        "https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja"
+                      )
+                    }
+                    className="db-press inline-flex items-center gap-1.5 rounded-lg bg-[#E78A4E] hover:bg-[#EE9A63] px-3 py-1.5 text-xs font-semibold text-[#1B1B1E] cursor-pointer"
+                  >
+                    <span>{t("home.extChromeBtn")}</span>
+                    <ExternalLink className="h-3 w-3 opacity-80" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      api.openExternalUrl(
+                        "https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/"
+                      )
+                    }
+                    className="db-press inline-flex items-center gap-1.5 rounded-lg border border-[#D4BE98]/20 bg-[#222226] hover:bg-[#2B2B30] px-3 py-1.5 text-xs font-semibold text-[#EAE0CC] cursor-pointer"
+                  >
+                    <span>{t("home.extFirefoxBtn")}</span>
+                    <ExternalLink className="h-3 w-3 opacity-75" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : folderGroups ? (
           folderGroups.map((group) => {

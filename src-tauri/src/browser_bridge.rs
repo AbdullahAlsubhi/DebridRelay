@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::RwLock;
 
 use debrid_core::models::{generate_bridge_token, DEFAULT_BROWSER_BRIDGE_PORT};
@@ -18,6 +18,8 @@ pub struct BrowserBridgeStatus {
     pub token: String,
     pub extension_dir: String,
     pub firefox_extension_dir: String,
+    #[serde(default)]
+    pub extension_connected: bool,
     pub error: Option<String>,
 }
 
@@ -74,6 +76,7 @@ struct BridgeRuntime {
     port: u16,
     extension_dir: PathBuf,
     firefox_extension_dir: PathBuf,
+    extension_connected: bool,
     error: Option<String>,
     pending_pairs: HashMap<String, PairEntry>,
 }
@@ -87,9 +90,24 @@ impl BrowserBridgeState {
                 port,
                 extension_dir,
                 firefox_extension_dir,
+                extension_connected: false,
                 error: None,
                 pending_pairs: HashMap::new(),
             })),
+        }
+    }
+
+    pub async fn mark_client_seen(&self, app: &AppHandle) {
+        let mut should_emit = false;
+        {
+            let mut rt = self.inner.write().await;
+            if !rt.extension_connected {
+                rt.extension_connected = true;
+                should_emit = true;
+            }
+        }
+        if should_emit {
+            let _ = app.emit("browser:connected", true);
         }
     }
 
@@ -192,6 +210,7 @@ impl BrowserBridgeState {
             token: settings.browser_bridge_token,
             extension_dir: rt.extension_dir.to_string_lossy().to_string(),
             firefox_extension_dir: rt.firefox_extension_dir.to_string_lossy().to_string(),
+            extension_connected: rt.extension_connected,
             error: rt.error.clone(),
         }
     }
@@ -783,6 +802,10 @@ mod server {
             )
             .await;
             return;
+        }
+
+        if let Some(bridge) = app.try_state::<BrowserBridgeState>() {
+            bridge.mark_client_seen(&app).await;
         }
 
         match (method, path) {

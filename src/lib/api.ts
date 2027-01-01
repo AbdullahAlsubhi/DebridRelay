@@ -434,6 +434,8 @@ export const api = {
     listen<BrowserPairRequestEvent>("browser:pair-request", (e) => handler(e.payload)),
   onBrowserNavigateTab: (handler: (tab: string) => void): Promise<UnlistenFn> =>
     listen<string>("browser:navigate-tab", (e) => handler(e.payload)),
+  onBrowserConnected: (handler: () => void): Promise<UnlistenFn> =>
+    listen<boolean>("browser:connected", () => handler()),
   respondBrowserPairRequest: (requestId: string, approve: boolean) =>
     invoke<boolean>("respond_browser_pair_request", { requestId, approve }),
   getAutostartEnabled: () => invoke<boolean>("get_autostart_enabled"),

@@ -17,6 +17,9 @@
   <a href="https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja">
     <img src="https://img.shields.io/badge/EXTENSION-CHROME_WEB_STORE-151518?style=for-the-badge&logo=googlechrome&logoColor=E78A4E&labelColor=151518" alt="Install DebridRelay Browser Extension on Chrome Web Store" />
   </a>
+  <a href="https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/">
+    <img src="https://img.shields.io/badge/EXTENSION-FIREFOX_ADD--ONS-151518?style=for-the-badge&logo=firefoxbrowser&logoColor=E78A4E&labelColor=151518" alt="Install DebridRelay Browser Extension on Firefox Add-ons" />
+  </a>
   <a href="#quick-install">
     <img src="https://img.shields.io/badge/INSTALL-1--LINE-151518?style=for-the-badge&logo=windowsterminal&logoColor=E78A4E&labelColor=151518" alt="Quick Install" />
   </a>
@@ -69,7 +72,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
 | **macOS (Apple Silicon &amp; Intel)** | Universal `*_universal.dmg` (M1–M4 + Intel) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Linux (x86_64)** | `*.AppImage` (with `.zsync` AppImageUpdate support) · `*.deb` · `*.rpm` | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Android (arm64-v8a)** | Signed `*_android_arm64-v8a.apk` (Android 7.0+) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
-| **Browser Extension** | Chrome · Brave · Edge · Opera · Vivaldi · Firefox (`v2.0.2`) | [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) · [Extension ZIPs](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
+| **Browser Extension** | Chrome · Brave · Edge · Opera · Vivaldi · Firefox (`v2.0.2`) | [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) · [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/) · [ZIPs](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Verification** | `SHA256SUMS.txt` | [Checksums](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 
 ---
@@ -136,7 +139,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
 - **Built-In File Integrity &amp; Sidecar Checksum Verification**
   - Verify completed downloads against provider MD5 digests or local and on-demand cloud sidecar checksum manifests (`.md5`, `.sha256`, `.sha1`, including nested `MD5/` manifests) with single-flight hashing, per-pack sidecar caching, and an optional auto-verify setting.
 - **Zero-Click Browser Integration &amp; Per-Video Floating Downloader (Desktop)**
-  - Official [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) companion extension (for Chrome, Brave, Edge, Opera, and Vivaldi) plus Firefox build, using native messaging auto-connect (no token setup, auto-launches DebridRelay when closed) with loopback fallback.
+  - Official [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/) companion extensions using native messaging auto-connect (zero token setup, auto-launches DebridRelay when closed) with loopback fallback.
   - Intercepts browser downloads with authenticated cookies/headers, supports **Alt + Click** bypass and 1-click magnet links, **Pause / Skip** per site, and a draggable, minimizable floating video button that binds to each web `<video>` player with **Video (MP4)**, **Audio Only (MP3)**, and **More qualities** multi-resolution HLS capture over 8 parallel Rust connections. See [PRIVACY.md](PRIVACY.md).
 - **Subtitle Fetch &amp; Audio AutoSync**
   - Multi-language subtitle lookup, backup/restore, manual timing offset, and built-in audio-VAD subtitle auto-sync.

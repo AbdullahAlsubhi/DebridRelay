@@ -195,6 +195,13 @@ export default function App() {
   const [platformInfo, setPlatformInfo] = useState<PlatformInfo | null>(null);
   const [storageBannerDismissed, setStorageBannerDismissed] = useState(false);
   const [pairRequest, setPairRequest] = useState<BrowserPairRequestEvent | null>(null);
+  const [extensionConnected, setExtensionConnected] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("debridrelay_ext_connected") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const isAndroid = platformInfo ? platformInfo.os === "android" : INITIAL_IS_ANDROID;
   const tabHistoryRef = useRef<NavTab[]>([]);
@@ -666,6 +673,24 @@ export default function App() {
     let unlistenBrowserConfirm: (() => void) | null = null;
     let unlistenPair: (() => void) | null = null;
     let unlistenNavTab: (() => void) | null = null;
+    let unlistenBrowserConn: (() => void) | null = null;
+
+    const markExtensionConnected = () => {
+      setExtensionConnected(true);
+      try {
+        localStorage.setItem("debridrelay_ext_connected", "1");
+      } catch {
+        // ignore
+      }
+    };
+    if (!INITIAL_IS_ANDROID) {
+      api
+        .getBrowserBridgeStatus()
+        .then((st) => {
+          if (st?.extension_connected) markExtensionConnected();
+        })
+        .catch(() => {});
+    }
 
     api
       .onDownloadsUpdate((snap) => setDownloads(snap))
@@ -784,6 +809,15 @@ export default function App() {
       })
       .catch(() => {});
 
+    api
+      .onBrowserConnected(() => {
+        markExtensionConnected();
+      })
+      .then((fn) => {
+        unlistenBrowserConn = fn;
+      })
+      .catch(() => {});
+
     return () => {
       window.clearTimeout(splashMaxTimer);
       if (minDelayTimer !== null) window.clearTimeout(minDelayTimer);
@@ -796,6 +830,7 @@ export default function App() {
       if (unlistenBrowserConfirm) unlistenBrowserConfirm();
       if (unlistenPair) unlistenPair();
       if (unlistenNavTab) unlistenNavTab();
+      if (unlistenBrowserConn) unlistenBrowserConn();
     };
   }, [refreshPlatformInfo, refreshAccounts, refreshEngines, refreshCloud, notify, requestSaveDir, navigateTab]);
 
@@ -1621,6 +1656,7 @@ export default function App() {
             cloudItems={cloudItems}
             speedUnit={settings.speed_unit}
             isAndroid={isAndroid}
+            extensionConnected={extensionConnected}
             recentSearches={settings.recent_searches ?? []}
             onRemoveRecentSearch={handleRemoveRecentSearch}
             onClearRecentSearches={handleClearRecentSearches}
@@ -1696,6 +1732,7 @@ export default function App() {
             defaultDownloadDir={settings.download_dir}
             onToggleOneByOne={handleToggleOneByOne}
             isAndroid={isAndroid}
+            extensionConnected={extensionConnected}
             powerAction={powerAction}
             onPowerActionChange={handlePowerActionChange}
             schedulerSettings={settings}
