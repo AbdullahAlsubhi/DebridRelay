@@ -330,7 +330,6 @@ export const SettingsView = memo(function SettingsView({
   const [bridgeStatus, setBridgeStatus] = useState<BrowserBridgeStatus | null>(null);
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [togglingAutostart, setTogglingAutostart] = useState(false);
-  const [regenTokenBusy, setRegenTokenBusy] = useState(false);
 
   // HatchZip, keychain, media server test
   const [hatchStatus, setHatchStatus] = useState<HatchZipStatus | null>(null);
@@ -1778,9 +1777,7 @@ export const SettingsView = memo(function SettingsView({
                           }`}
                         />
                         {bridgeStatus.running
-                          ? t("settings.browserExtListening", {
-                              port: String(bridgeStatus.port),
-                            })
+                          ? t("settings.browserExtReady")
                           : t("settings.browserExtOffline")}
                       </span>
                     )}
@@ -1818,7 +1815,7 @@ export const SettingsView = memo(function SettingsView({
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <button
                       type="button"
                       onClick={() =>
@@ -1831,104 +1828,73 @@ export const SettingsView = memo(function SettingsView({
                       <ExternalLink className="h-3.5 w-3.5" />
                       <span>Chrome Web Store</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const p = await api.openBrowserExtensionFolder(false);
-                          api.getBrowserBridgeStatus().then(setBridgeStatus).catch(() => {});
-                          onNotify("info", t("settings.browserExtOpenChromium"), p);
-                        } catch (e) {
-                          onNotify("error", t("toast.openFolderFailed"), String(e));
-                        }
-                      }}
-                      className={btnGhostCls}
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                      <span>{t("settings.browserExtOpenChromium")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const p = await api.openBrowserExtensionFolder(true);
-                          onNotify("info", t("settings.browserExtOpenFirefox"), p);
-                        } catch (e) {
-                          onNotify("error", t("toast.openFolderFailed"), String(e));
-                        }
-                      }}
-                      className={btnGhostCls}
-                    >
-                      <FolderOpen className="h-3.5 w-3.5" />
-                      <span>{t("settings.browserExtOpenFirefox")}</span>
-                    </button>
-                    {bridgeStatus?.extension_dir && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await api.copyText(bridgeStatus.extension_dir);
-                          onNotify(
-                            "success",
-                            t("settings.browserExtPathCopied"),
-                            bridgeStatus.extension_dir
-                          );
-                        }}
-                        className={btnGhostCls}
-                      >
-                        <ClipboardCopy className="h-3.5 w-3.5" />
-                        <span>{t("settings.browserExtCopyPath")}</span>
-                      </button>
-                    )}
+                    <span className="text-[11px] text-[#99896E]">
+                      {t("settings.browserExtZeroConfigHint")}
+                    </span>
                   </div>
 
-                  <div className="rounded-lg border border-[#D4BE98]/10 bg-[#161619] px-3 py-2.5 space-y-1.5 text-[11px] text-[#B8A88C]">
-                    <div>{t("settings.browserExtStepChromium")}</div>
-                    <div>{t("settings.browserExtStepFirefox")}</div>
-                  </div>
-
-                  {bridgeStatus?.token && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-[#99896E]">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <KeyRound className="h-3 w-3 text-[#E78A4E] shrink-0" />
-                        <span>{t("settings.browserExtTokenLabel")}:</span>
-                        <code dir="ltr" className="font-mono text-[#D4BE98]">
-                          {bridgeStatus.token.slice(0, 8)}••••••••
-                        </code>
-                      </div>
-                      <div className="flex items-center gap-1.5">
+                  <details className="group rounded-lg border border-[#D4BE98]/10 bg-[#161619]">
+                    <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2 text-[11px] font-medium text-[#99896E] hover:text-[#EAE0CC]">
+                      <span>{t("settings.browserExtManualInstall")}</span>
+                      <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="space-y-2.5 border-t border-[#D4BE98]/10 px-3 py-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={async () => {
-                            await api.copyText(bridgeStatus.token);
-                            onNotify("success", t("settings.browserExtTokenCopied"));
-                          }}
-                          className="rounded-md border border-[#D4BE98]/14 bg-[#18181B] hover:bg-[#D4BE98]/[0.08] px-2 py-1 text-[10.5px] font-medium text-[#D4BE98] cursor-pointer"
-                        >
-                          {t("settings.browserExtCopyToken")}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={regenTokenBusy}
-                          onClick={async () => {
-                            setRegenTokenBusy(true);
                             try {
-                              const nextSt = await api.regenerateBrowserBridgeToken();
-                              setBridgeStatus(nextSt);
-                              onNotify("info", t("settings.browserExtTokenRegened"));
+                              const p = await api.openBrowserExtensionFolder(false);
+                              api.getBrowserBridgeStatus().then(setBridgeStatus).catch(() => {});
+                              onNotify("info", t("settings.browserExtOpenChromium"), p);
                             } catch (e) {
-                              onNotify("error", t("toast.saveFailed"), String(e));
-                            } finally {
-                              setRegenTokenBusy(false);
+                              onNotify("error", t("toast.openFolderFailed"), String(e));
                             }
                           }}
-                          className="inline-flex items-center gap-1 rounded-md border border-[#D4BE98]/14 bg-[#18181B] hover:bg-[#D4BE98]/[0.08] px-2 py-1 text-[10.5px] font-medium text-[#99896E] hover:text-[#EAE0CC] disabled:opacity-50 cursor-pointer"
+                          className={btnGhostCls}
                         >
-                          <RefreshCw className={`h-3 w-3 ${regenTokenBusy ? "animate-spin" : ""}`} />
-                          <span>{t("settings.browserExtRegenToken")}</span>
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          <span>{t("settings.browserExtOpenChromium")}</span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const p = await api.openBrowserExtensionFolder(true);
+                              onNotify("info", t("settings.browserExtOpenFirefox"), p);
+                            } catch (e) {
+                              onNotify("error", t("toast.openFolderFailed"), String(e));
+                            }
+                          }}
+                          className={btnGhostCls}
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          <span>{t("settings.browserExtOpenFirefox")}</span>
+                        </button>
+                        {bridgeStatus?.extension_dir && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await api.copyText(bridgeStatus.extension_dir);
+                              onNotify(
+                                "success",
+                                t("settings.browserExtPathCopied"),
+                                bridgeStatus.extension_dir
+                              );
+                            }}
+                            className={btnGhostCls}
+                          >
+                            <ClipboardCopy className="h-3.5 w-3.5" />
+                            <span>{t("settings.browserExtCopyPath")}</span>
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-1 text-[11px] text-[#B8A88C]">
+                        <div>{t("settings.browserExtStepChromium")}</div>
+                        <div>{t("settings.browserExtStepFirefox")}</div>
                       </div>
                     </div>
-                  )}
+                  </details>
                 </section>
               )}
 

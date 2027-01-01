@@ -943,4 +943,7 @@ export const RU: Record<TranslationKey, string> = {
   "settings.dayFri": "Пт",
   "settings.daySat": "Сб",
   "settings.daySun": "Вс",
+  "settings.browserExtReady": "Готово",
+  "settings.browserExtZeroConfigHint": "Подключается автоматически после установки — без токена и настройки.",
+  "settings.browserExtManualInstall": "Ручная установка / для разработчиков",
 };

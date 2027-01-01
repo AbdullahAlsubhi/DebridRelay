@@ -943,4 +943,7 @@ export const TR: Record<TranslationKey, string> = {
   "settings.dayFri": "Cum",
   "settings.daySat": "Cmt",
   "settings.daySun": "Paz",
+  "settings.browserExtReady": "Hazır",
+  "settings.browserExtZeroConfigHint": "Yüklendikten sonra otomatik bağlanır — belirteç veya kurulum gerekmez.",
+  "settings.browserExtManualInstall": "Manuel / geliştirici kurulumu",
 };

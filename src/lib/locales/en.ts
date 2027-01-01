@@ -941,6 +941,9 @@ export const EN = {
   "settings.dayFri": "Fri",
   "settings.daySat": "Sat",
   "settings.daySun": "Sun",
+  "settings.browserExtReady": "Ready",
+  "settings.browserExtZeroConfigHint": "Connects automatically once installed — no token or setup needed.",
+  "settings.browserExtManualInstall": "Manual / developer install",
 } as const;
 
 export type TranslationKey = keyof typeof EN;

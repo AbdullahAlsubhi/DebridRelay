@@ -3,7 +3,7 @@
 This policy describes how official DebridRelay release binaries are built, verified, and signed.
 
 ## Build Provenance
-- Official release binaries are built exclusively on GitHub-hosted runners (`windows-latest` and `ubuntu-22.04`) via [`.github/workflows/release.yml`](.github/workflows/release.yml) from public, tagged commits in [`AbdullahAlsubhi/DebridRelay`](https://github.com/AbdullahAlsubhi/DebridRelay).
+- Official release binaries are built exclusively on GitHub-hosted runners (`windows-latest`, `macos-latest`, and `ubuntu-22.04`) via [`.github/workflows/release.yml`](.github/workflows/release.yml) from public, tagged commits in [`AbdullahAlsubhi/DebridRelay`](https://github.com/AbdullahAlsubhi/DebridRelay).
 - No local developer machines or self-hosted runners are used to produce official Windows release artifacts.
 - Every GitHub Release publishes `SHA256SUMS.txt` alongside all installers so users and automated scripts (`install.ps1`, `install.sh`) can verify integrity.
 

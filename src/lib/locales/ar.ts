@@ -943,4 +943,7 @@ export const AR: Record<TranslationKey, string> = {
   "settings.dayFri": "جمع",
   "settings.daySat": "سبت",
   "settings.daySun": "أحد",
+  "settings.browserExtReady": "جاهز",
+  "settings.browserExtZeroConfigHint": "تتصل تلقائياً فور التثبيت — بدون رمز أو إعداد يدوي.",
+  "settings.browserExtManualInstall": "تثبيت يدوي / للمطورين",
 };

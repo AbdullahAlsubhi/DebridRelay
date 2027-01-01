@@ -943,4 +943,7 @@ export const DE: Record<TranslationKey, string> = {
   "settings.dayFri": "Fr",
   "settings.daySat": "Sa",
   "settings.daySun": "So",
+  "settings.browserExtReady": "Bereit",
+  "settings.browserExtZeroConfigHint": "Verbindet sich nach der Installation automatisch — kein Token nötig.",
+  "settings.browserExtManualInstall": "Manuelle / Entwickler-Installation",
 };
