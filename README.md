@@ -30,7 +30,7 @@
 
 <p>
   <strong>A fast, native Rust + Tauri v2 desktop &amp; mobile client for multi-source search, Debrid cloud management, and high-speed multi-connection downloads.</strong><br />
-  Lightweight and open-source — built for <strong>Windows, Linux, and Android</strong>.
+  Lightweight and open-source — built for <strong>Windows, macOS, Linux, and Android</strong>.
 </p>
 
 <br />
@@ -55,7 +55,7 @@ Run this one-liner in **PowerShell** to download the latest Windows release, ver
 irm https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/install.ps1 | iex
 ```
 
-### Linux (AppImage)
+### macOS &amp; Linux (Universal `.dmg` / AppImage)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/install.sh | sh
@@ -66,9 +66,10 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
 | Platform | Packages | Download |
 |---|---|---|
 | **Windows (x64)** | NSIS Installer (`*-setup.exe`) · MSI (`*.msi`) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
+| **macOS (Apple Silicon &amp; Intel)** | Universal `*_universal.dmg` (M1–M4 + Intel) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Linux (x86_64)** | `*.AppImage` (with `.zsync` AppImageUpdate support) · `*.deb` · `*.rpm` | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Android (arm64-v8a)** | Signed `*_android_arm64-v8a.apk` (Android 7.0+) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
-| **Browser Extension** | Chrome · Brave · Edge · Opera · Vivaldi · Firefox | [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) · [Extension ZIPs](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
+| **Browser Extension** | Chrome · Brave · Edge · Opera · Vivaldi · Firefox (`v2.0.2`) | [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) · [Extension ZIPs](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Verification** | `SHA256SUMS.txt` | [Checksums](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 
 ---
@@ -128,10 +129,10 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
     - Connect custom **Torznab** endpoints (**Jackett / Prowlarr**) with automatic local server detection.
 - **32-Connection Segmented Rust Download Engine**
   - Parallel HTTP `206 Partial Content` downloader (1–32 connections, dynamic work-stealing, NTFS sparse allocation on Windows, 64-byte resume overlap verification, and single-flight pause/resume safety).
-  - SQLite-persisted byte-exact **Pause &amp; Resume** across restarts, automatic Debrid link refresh on expiry, manual **Refresh Expired Download Link** (update URL on paused/failed downloads while preserving every downloaded byte), optional **Auto-Categorize by File Type** (`Videos`, `Music`, `Archives`, `Programs`, `Documents`, `Images` — keeping multi-file packs intact and respecting manual folders), drag-and-drop queue ordering, **One-by-one** sequential mode, **Compact list** &amp; **Cards** view density, collapsible multi-file packs that preserve nested subfolders (`MD5/`, etc.), completion timestamps, click-filename-to-open, unopened new-download highlighting, **Save Location** prompt (with "Don't ask again"), **Duplicate Download** warning with 1-click **Open Existing File**, global GCRA speed cap, resumable multi-connection ZIP64 packing, optional HatchZip archive extraction, and post-download Sleep/Shutdown actions.
-- **Built-In Video, Audio &amp; Playlist Downloader (Desktop &amp; Android) + Smart Link Auto-Detection**
-  - Paste any video link, playlist URL, multi-line link batch, magnet URI, `.torrent` URL, hoster link, or direct file URL directly into **Search** or **Quick Add** — DebridRelay automatically detects the link type and routes it straight to download instead of running a text search.
-  - Choose resolution (`4K`, `1440p`, `1080p`, `720p`, `480p`) or **Audio Only (MP3 / M4A)** on both **Windows / Linux** and **Android** (with native on-device MP4 muxing), or load full playlists with checkboxes, filtering, and subfolder grouping — zero extra manual installations required.
+  - SQLite-persisted byte-exact **Pause &amp; Resume** across restarts, automatic Debrid link refresh on expiry, manual **Refresh Expired Download Link** (update URL on paused/failed downloads while preserving every downloaded byte), **Download Scheduler** (schedule full-speed windows by hour and weekday, automatically pausing or throttling outside that window), optional **Auto-Categorize by File Type** (`Videos`, `Music`, `Archives`, `Programs`, `Documents`, `Images` — keeping multi-file packs intact and respecting manual folders), drag-and-drop queue ordering, **One-by-one** sequential mode, **Compact list** &amp; **Cards** view density, collapsible multi-file packs that preserve nested subfolders (`MD5/`, etc.), completion timestamps, click-filename-to-open, unopened new-download highlighting, **Save Location** prompt (with "Don't ask again"), **Duplicate Download** warning with 1-click **Open Existing File**, global GCRA speed cap, resumable multi-connection ZIP64 packing, optional HatchZip archive extraction, and post-download Sleep/Shutdown actions.
+- **Built-In Video, Audio &amp; Playlist Downloader (Desktop &amp; Android) + Smart Link &amp; Clipboard Auto-Detection**
+  - Paste (or copy via the optional **Clipboard Auto-Monitor**) any video link, playlist URL, multi-line link batch, magnet URI, `.torrent` URL, hoster link, or direct file URL — DebridRelay automatically detects the link type and routes it straight to download or the quality/playlist picker, with no Debrid account required.
+  - Choose resolution (`4K`, `1440p`, `1080p`, `720p`, `480p`) or **Audio Only (MP3 / M4A)** on **Windows, macOS, Linux, and Android** (with native on-device MP4 muxing), or load full playlists with checkboxes, filtering, and subfolder grouping — zero extra manual installations required.
 - **Built-In File Integrity &amp; Sidecar Checksum Verification**
   - Verify completed downloads against provider MD5 digests or local and on-demand cloud sidecar checksum manifests (`.md5`, `.sha256`, `.sha1`, including nested `MD5/` manifests) with single-flight hashing, per-pack sidecar caching, and an optional auto-verify setting.
 - **Zero-Click Browser Integration &amp; Per-Video Floating Downloader (Desktop)**
@@ -143,7 +144,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
   - Native support for English, **العربية** (full right-to-left layout), Español, Русский, Français, Deutsch, Português, and Türkçe.
   - Ships with **Matte Graphite** as the default theme plus **11 additional dark presets** (True OLED Black, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro, Tokyo Night, Solarized Dark, and Vesper) and a **Custom Theme** color editor.
 - **Cross-Platform &amp; Seamless In-App Updates**
-  - **Windows** (`x64` NSIS / MSI), **Linux** (`AppImage` with embedded `AppImageUpdate` `.zsync` delta metadata, `.deb`, and `.rpm` with native `mpv`/`vlc`, Wayland/X11 clipboard, `systemctl`, XDG handlers), and **Android** (`arm64-v8a` APK with foreground download service and adaptive icons).
+  - **Windows** (`x64` NSIS / MSI), **macOS** (Apple Silicon &amp; Intel Universal `.dmg` with LaunchAgent autostart, native browser messaging, `pbpaste`, and IINA/mpv/VLC playback), **Linux** (`AppImage` with embedded `AppImageUpdate` `.zsync` delta metadata, `.deb`, and `.rpm` with native `mpv`/`vlc`, Wayland/X11 clipboard, `systemctl`, XDG handlers), and **Android** (`arm64-v8a` APK with foreground download service and adaptive icons).
   - Built-in release checks (with periodic background checks on resume) and **1-click in-place upgrades** (Windows silent `/S /UPDATE`, Linux AppImage atomic swap + `AppImageUpdate` `.zsync`, and signed Android APK updates).
 
 ---

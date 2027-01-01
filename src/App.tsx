@@ -120,6 +120,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   media_server_token: "",
   watch_list_enabled: true,
   watch_list_interval_mins: 30,
+  scheduler_enabled: false,
+  scheduler_start_time: "00:00",
+  scheduler_end_time: "07:00",
+  scheduler_days: [0, 1, 2, 3, 4, 5, 6],
+  scheduler_action_outside: "pause",
+  scheduler_outside_speed_kbps: 500,
   schema_version: 4,
 };
 
@@ -942,6 +948,11 @@ export default function App() {
   const handleAcceptClipboardLink = async (match: ClipboardMatch) => {
     setClipboardMatch(null);
     const lang = getActiveLanguage();
+    if (match.kind === "video" || match.kind === "playlist") {
+      setQuickAddPrefill({ input: match.url, mode: "video", autoProbe: true, nonce: Date.now() });
+      setQuickAddOpen(true);
+      return;
+    }
     if (match.kind !== "direct" && !activeAccount) {
       notify(
         "info",
@@ -1687,6 +1698,8 @@ export default function App() {
             isAndroid={isAndroid}
             powerAction={powerAction}
             onPowerActionChange={handlePowerActionChange}
+            schedulerSettings={settings}
+            onOpenSchedulerSettings={() => setActiveTab("settings")}
             onOpenQuickAdd={handleOpenQuickAdd}
             onOpenSubtitles={setSubtitlesTarget}
             onNotify={notify}

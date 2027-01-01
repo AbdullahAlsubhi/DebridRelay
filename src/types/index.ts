@@ -380,7 +380,7 @@ export interface UpdateCheckResult {
 export type PowerAction = "none" | "sleep" | "shutdown";
 
 export interface ClipboardMatch {
-  kind: "magnet" | "hoster" | "direct";
+  kind: "magnet" | "hoster" | "video" | "playlist" | "direct";
   url: string;
   label: string;
 }
@@ -464,6 +464,12 @@ export interface AppSettings {
   browser_bridge_port?: number;
   browser_bridge_token?: string;
   browser_bring_to_front?: boolean;
+  scheduler_enabled?: boolean;
+  scheduler_start_time?: string;
+  scheduler_end_time?: string;
+  scheduler_days?: number[];
+  scheduler_action_outside?: "pause" | "limit" | string;
+  scheduler_outside_speed_kbps?: number;
   schema_version?: number;
 }
 

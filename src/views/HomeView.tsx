@@ -6,6 +6,7 @@ import {
   Clock,
   Cloud,
   Download,
+  ExternalLink,
   Film,
   FolderOpen,
   KeyRound,
@@ -13,6 +14,7 @@ import {
   Pause,
   Play,
   Plus,
+  Puzzle,
   Search,
   Subtitles,
   Trash2,
@@ -231,34 +233,39 @@ export const HomeView = memo(function HomeView({
           </div>
         </div>
 
-        {/* Minimal Non-Blocking API Key Tip (WinUI InfoBar style — no heavy wizard!) */}
+        {/* Calm Non-Blocking Welcome / Optional Debrid Tip (direct & video downloads work immediately!) */}
         {!activeAccount && !apiTipDismissed && (
           <div
             role="status"
-            className="db-banner-enter flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-indigo-500/35 bg-indigo-500/[0.09] px-3.5 py-2.5 text-xs"
+            className="db-banner-enter flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#D4BE98]/18 bg-[#222226] px-3.5 py-2.5 text-xs"
           >
-            <div className="flex items-center gap-2.5 min-w-0 text-slate-200">
-              <KeyRound className="h-4 w-4 text-indigo-400 shrink-0" />
-              <span>
-                {t("home.apiTipPrefix")}{" "}
-                <strong dir="ltr" className="text-[#EAE0CC]">TorBox</strong>
-                {lang === "ar" ? "، " : ", "}
-                <strong dir="ltr" className="text-[#EAE0CC]">Real-Debrid</strong>
-                {lang === "ar" ? "، " : ", "}
-                <strong dir="ltr" className="text-[#EAE0CC]">AllDebrid</strong>
-                {lang === "ar" ? " " : ", "}
-                {t("home.apiTipOr")}{" "}
-                <strong dir="ltr" className="text-[#EAE0CC]">Premiumize</strong>{" "}
-                {t("home.apiTipMid")}{" "}
-                <span className="text-[#E78A4E] font-medium">{t("home.apiTipHighlight")}</span>{" "}
-                {t("home.apiTipSuffix")}
+            <div className="flex items-center gap-2.5 min-w-0 text-[#D4BE98]">
+              <KeyRound className="h-4 w-4 text-[#E78A4E] shrink-0" />
+              <span className="leading-relaxed">
+                <span className="text-[#EAE0CC] font-medium">{t("home.readyNoAccount")}</span>{" "}
+                <span className="text-[#99896E]">{t("home.optionalDebridHint")}</span>
               </span>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {!isAndroid && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    api.openExternalUrl(
+                      "https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja"
+                    )
+                  }
+                  className="db-press inline-flex items-center gap-1.5 rounded-lg bg-[#E78A4E] hover:bg-[#EE9A63] px-3 py-1.5 text-[11px] font-semibold text-[#1B1B1E] cursor-pointer"
+                >
+                  <Puzzle className="h-3.5 w-3.5" />
+                  <span>{t("home.installExtension")}</span>
+                  <ExternalLink className="h-3 w-3 opacity-80" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onNavigate("settings")}
-                className="db-press rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-[11px] font-semibold text-white cursor-pointer"
+                className="db-press rounded-lg border border-[#D4BE98]/20 bg-[#1B1B1E] hover:bg-[#2A2A2F] px-3 py-1.5 text-[11px] font-semibold text-[#EAE0CC] cursor-pointer"
               >
                 {t("home.addKey")}
               </button>
@@ -273,7 +280,7 @@ export const HomeView = memo(function HomeView({
                     // ignore
                   }
                 }}
-                className="rounded-lg p-1 text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+                className="rounded-lg p-1 text-[#99896E] hover:text-[#EAE0CC] hover:bg-[#D4BE98]/10 cursor-pointer"
               >
                 <X className="h-3.5 w-3.5" />
               </button>

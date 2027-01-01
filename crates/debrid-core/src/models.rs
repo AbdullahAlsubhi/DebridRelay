@@ -770,6 +770,22 @@ pub struct AppSettings {
     pub browser_bridge_token: String,
     #[serde(default)]
     pub browser_bring_to_front: bool,
+    /// Optional Download Scheduler (active transfer window + pause/limit outside window).
+    #[serde(default)]
+    pub scheduler_enabled: bool,
+    #[serde(default = "default_scheduler_start")]
+    pub scheduler_start_time: String,
+    #[serde(default = "default_scheduler_end")]
+    pub scheduler_end_time: String,
+    /// Active days of the week (`0 = Monday .. 6 = Sunday`).
+    #[serde(default = "default_scheduler_days")]
+    pub scheduler_days: Vec<u8>,
+    /// Behavior outside the scheduled window: `"pause"` or `"limit"`.
+    #[serde(default = "default_scheduler_action_outside")]
+    pub scheduler_action_outside: String,
+    /// Speed cap in KB/s applied outside the window when `scheduler_action_outside == "limit"`.
+    #[serde(default = "default_scheduler_outside_speed_kbps")]
+    pub scheduler_outside_speed_kbps: u64,
     #[serde(default)]
     pub schema_version: u32,
 }
@@ -810,6 +826,26 @@ pub const DEFAULT_BROWSER_BRIDGE_PORT: u16 = 45821;
 
 fn default_browser_bridge_port() -> u16 {
     DEFAULT_BROWSER_BRIDGE_PORT
+}
+
+fn default_scheduler_start() -> String {
+    "00:00".to_string()
+}
+
+fn default_scheduler_end() -> String {
+    "07:00".to_string()
+}
+
+fn default_scheduler_days() -> Vec<u8> {
+    vec![0, 1, 2, 3, 4, 5, 6]
+}
+
+fn default_scheduler_action_outside() -> String {
+    "pause".to_string()
+}
+
+fn default_scheduler_outside_speed_kbps() -> u64 {
+    500
 }
 
 pub fn generate_bridge_token() -> String {
@@ -884,6 +920,12 @@ impl Default for AppSettings {
             browser_bridge_port: DEFAULT_BROWSER_BRIDGE_PORT,
             browser_bridge_token: String::new(),
             browser_bring_to_front: false,
+            scheduler_enabled: false,
+            scheduler_start_time: default_scheduler_start(),
+            scheduler_end_time: default_scheduler_end(),
+            scheduler_days: default_scheduler_days(),
+            scheduler_action_outside: default_scheduler_action_outside(),
+            scheduler_outside_speed_kbps: default_scheduler_outside_speed_kbps(),
             schema_version: CURRENT_SETTINGS_SCHEMA,
         }
     }

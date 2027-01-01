@@ -192,6 +192,16 @@ pub fn find_ytdlp_binary() -> Option<PathBuf> {
             }
         }
 
+        #[cfg(target_os = "macos")]
+        {
+            for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+                let cand = PathBuf::from(dir).join(bin_name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+
         None
     }
 }
@@ -355,6 +365,15 @@ async fn download_ffmpeg_binary(client: &reqwest::Client) -> Result<()> {
             if &out[0..4] != b"\x7fELF" {
                 return Err(DebridError::Other(
                     "Decompressed media processor is not a valid Linux binary.".into(),
+                ));
+            }
+            #[cfg(target_os = "macos")]
+            if !matches!(
+                &out[0..4],
+                b"\xcf\xfa\xed\xfe" | b"\xfe\xed\xfa\xcf" | b"\xca\xfe\xba\xbe" | b"\xbe\xba\xfe\xca"
+            ) {
+                return Err(DebridError::Other(
+                    "Decompressed media processor is not a valid macOS binary.".into(),
                 ));
             }
             let tmp = dest_clone.with_extension("tmp");

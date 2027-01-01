@@ -68,7 +68,19 @@ pub fn resolve_host_dir(extension_dir: Option<&Path>) -> PathBuf {
             }
         }
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let trimmed = home.trim();
+            if !trimmed.is_empty() {
+                return PathBuf::from(trimmed)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("app.debridrelay.desktop");
+            }
+        }
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         if let Ok(xdg) = std::env::var("XDG_DATA_HOME") {
             let trimmed = xdg.trim();
@@ -199,6 +211,34 @@ pub fn register_native_messaging_hosts(
                     }
                 }
                 let ff_dir = home_path.join(".mozilla/native-messaging-hosts");
+                if std::fs::create_dir_all(&ff_dir).is_ok() {
+                    let _ = std::fs::write(ff_dir.join(&filename), firefox_manifest.as_bytes());
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let trimmed = home.trim();
+            if !trimmed.is_empty() {
+                let app_support = PathBuf::from(trimmed).join("Library/Application Support");
+                let chromium_dirs = [
+                    app_support.join("Google/Chrome/NativeMessagingHosts"),
+                    app_support.join("Chromium/NativeMessagingHosts"),
+                    app_support.join("BraveSoftware/Brave-Browser/NativeMessagingHosts"),
+                    app_support.join("Microsoft Edge/NativeMessagingHosts"),
+                    app_support.join("Vivaldi/NativeMessagingHosts"),
+                    app_support.join("Arc/User Data/NativeMessagingHosts"),
+                ];
+                let filename = format!("{NATIVE_HOST_NAME}.json");
+                for dir in &chromium_dirs {
+                    if std::fs::create_dir_all(dir).is_ok() {
+                        let _ = std::fs::write(dir.join(&filename), chromium_manifest.as_bytes());
+                    }
+                }
+                let ff_dir = app_support.join("Mozilla/NativeMessagingHosts");
                 if std::fs::create_dir_all(&ff_dir).is_ok() {
                     let _ = std::fs::write(ff_dir.join(&filename), firefox_manifest.as_bytes());
                 }

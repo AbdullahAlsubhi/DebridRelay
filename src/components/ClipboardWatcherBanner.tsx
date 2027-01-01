@@ -1,4 +1,4 @@
-import { ClipboardCheck, Download, Globe, Link2, Loader2, Magnet, X } from "lucide-react";
+import { ClipboardCheck, Download, Film, Globe, Link2, ListVideo, Loader2, Magnet, X } from "lucide-react";
 import { useState } from "react";
 import type { ClipboardMatch } from "../types";
 import { useI18n } from "../lib/i18n";
@@ -20,13 +20,33 @@ export function ClipboardWatcherBanner({
   if (!match) return null;
 
   const Icon =
-    match.kind === "magnet" ? Magnet : match.kind === "hoster" ? Globe : Link2;
+    match.kind === "magnet"
+      ? Magnet
+      : match.kind === "hoster"
+      ? Globe
+      : match.kind === "playlist"
+      ? ListVideo
+      : match.kind === "video"
+      ? Film
+      : Link2;
   const badgeText =
     match.kind === "magnet"
       ? t("clipboard.magnet")
       : match.kind === "hoster"
       ? t("clipboard.hoster")
+      : match.kind === "playlist"
+      ? t("clipboard.playlist")
+      : match.kind === "video"
+      ? t("clipboard.video")
       : t("clipboard.direct");
+  const actionLabel =
+    match.kind === "direct"
+      ? t("clipboard.downloadNow")
+      : match.kind === "playlist"
+      ? t("clipboard.pickVideos")
+      : match.kind === "video"
+      ? t("quickAdd.chooseQuality")
+      : t("clipboard.sendDownload");
 
   const handleGo = async () => {
     setBusy(true);
@@ -62,9 +82,7 @@ export function ClipboardWatcherBanner({
               ) : (
                 <Download className="h-3 w-3" />
               )}
-              <span>
-                {match.kind === "direct" ? t("clipboard.downloadNow") : t("clipboard.sendDownload")}
-              </span>
+              <span>{actionLabel}</span>
             </button>
             <button
               onClick={onDismiss}

@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ClipboardCopy,
   ClipboardPaste,
+  Clock,
   Coffee,
   Download,
   ExternalLink,
@@ -55,7 +56,7 @@ import type {
   UserAccountInfo,
 } from "../types";
 import { api } from "../lib/api";
-import { formatBytes, providerAccent } from "../lib/format";
+import { formatBytes, isSchedulerWindowActiveNow, providerAccent } from "../lib/format";
 import {
   DEFAULT_CUSTOM_THEME,
   THEME_PRESETS,
@@ -1578,6 +1579,172 @@ export const SettingsView = memo(function SettingsView({
                     <option value={3}>{t("settings.seedNever")}</option>
                   </select>
                 </SettingRow>
+              </section>
+
+              {/* Download Scheduler */}
+              <section className="rounded-xl border border-[#D4BE98]/12 bg-[#222226] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Clock className="h-4 w-4 text-[#E78A4E] shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#EAE0CC]">
+                        {t("settings.schedulerTitle")}
+                      </div>
+                      <div className="text-[11px] text-[#99896E] mt-0.5">
+                        {t("settings.schedulerDesc")}
+                      </div>
+                    </div>
+                  </div>
+                  {(draft.scheduler_enabled ?? false) && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold shrink-0 ${
+                        isSchedulerWindowActiveNow(draft)
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                          : "border-[#E78A4E]/35 bg-[#E78A4E]/10 text-[#E78A4E]"
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isSchedulerWindowActiveNow(draft)
+                            ? "bg-emerald-400"
+                            : "bg-[#E78A4E]"
+                        }`}
+                      />
+                      {isSchedulerWindowActiveNow(draft)
+                        ? t("settings.schedulerStatusActive")
+                        : t("settings.schedulerStatusOutside")}
+                    </span>
+                  )}
+                </div>
+
+                <div className="border-t border-[#D4BE98]/10 pt-2">
+                  <ToggleRow
+                    label={t("settings.schedulerEnable")}
+                    checked={draft.scheduler_enabled ?? false}
+                    onChange={(v) => setDraft({ ...draft, scheduler_enabled: v })}
+                  />
+                </div>
+
+                {(draft.scheduler_enabled ?? false) && (
+                  <div className="space-y-3 border-t border-[#D4BE98]/10 pt-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-[#99896E]">
+                          {t("settings.schedulerStart")}
+                        </label>
+                        <input
+                          type="time"
+                          dir="ltr"
+                          value={draft.scheduler_start_time ?? "00:00"}
+                          onChange={(e) =>
+                            setDraft({ ...draft, scheduler_start_time: e.target.value })
+                          }
+                          className={`${inputCls} font-mono py-1.5`}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-[#99896E]">
+                          {t("settings.schedulerEnd")}
+                        </label>
+                        <input
+                          type="time"
+                          dir="ltr"
+                          value={draft.scheduler_end_time ?? "07:00"}
+                          onChange={(e) =>
+                            setDraft({ ...draft, scheduler_end_time: e.target.value })
+                          }
+                          className={`${inputCls} font-mono py-1.5`}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-medium text-[#99896E]">
+                        {t("settings.schedulerDays")}
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            [0, "settings.dayMon"],
+                            [1, "settings.dayTue"],
+                            [2, "settings.dayWed"],
+                            [3, "settings.dayThu"],
+                            [4, "settings.dayFri"],
+                            [5, "settings.daySat"],
+                            [6, "settings.daySun"],
+                          ] as const
+                        ).map(([dayIdx, key]) => {
+                          const days = draft.scheduler_days ?? [0, 1, 2, 3, 4, 5, 6];
+                          const active = days.includes(dayIdx);
+                          return (
+                            <button
+                              key={dayIdx}
+                              type="button"
+                              onClick={() => {
+                                const nextDays = active
+                                  ? days.filter((d) => d !== dayIdx)
+                                  : [...days, dayIdx].sort((a, b) => a - b);
+                                setDraft({ ...draft, scheduler_days: nextDays });
+                              }}
+                              className={`db-press rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                                active
+                                  ? "border-[#E78A4E]/50 bg-[#E78A4E]/15 text-[#E78A4E]"
+                                  : "border-[#D4BE98]/15 bg-[#161619] text-[#99896E] hover:text-[#EAE0CC]"
+                              }`}
+                            >
+                              {t(key)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-[#99896E]">
+                          {t("settings.schedulerOutsideAction")}
+                        </label>
+                        <select
+                          value={draft.scheduler_action_outside ?? "pause"}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              scheduler_action_outside: e.target.value as "pause" | "limit",
+                            })
+                          }
+                          className={`${inputCls} py-1.5`}
+                        >
+                          <option value="pause">{t("settings.schedulerOutsidePause")}</option>
+                          <option value="limit">{t("settings.schedulerOutsideLimit")}</option>
+                        </select>
+                      </div>
+                      {(draft.scheduler_action_outside ?? "pause") === "limit" && (
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-[#99896E]">
+                            {t("settings.schedulerOutsideSpeed")}
+                          </label>
+                          <input
+                            type="number"
+                            min={50}
+                            step={50}
+                            dir="ltr"
+                            value={draft.scheduler_outside_speed_kbps ?? 500}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                scheduler_outside_speed_kbps: Math.max(
+                                  50,
+                                  Number(e.target.value) || 500
+                                ),
+                              })
+                            }
+                            className={`${inputCls} font-mono py-1.5`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </section>
 
               {!isAndroid && (

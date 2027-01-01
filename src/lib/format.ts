@@ -1,11 +1,13 @@
 import type {
   AppLanguage,
+  AppSettings,
   ClipboardMatch,
   DebridProviderKind,
   SpeedUnit,
   UserAccountInfo,
 } from "../types";
 import { formatPlural, getActiveLanguage, translate } from "./i18n";
+import { classifySmartInput } from "./smartLink";
 
 let activeSpeedUnit: SpeedUnit = "mbps";
 
@@ -445,11 +447,57 @@ export function detectClipboardLink(raw: string | null | undefined): ClipboardMa
         label: decodeURIComponent(seg),
       };
     }
+    const smart = classifySmartInput(text);
+    if (smart && smart.mode === "video") {
+      return {
+        kind: smart.isPlaylist ? "playlist" : "video",
+        url: text,
+        label: `${host} • ${smart.kindLabel}`,
+      };
+    }
   } catch {
     return null;
   }
 
   return null;
+}
+
+function parseSchedulerHhmm(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const parts = raw.trim().split(":");
+  if (parts.length !== 2) return null;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return null;
+  }
+  return h * 60 + m;
+}
+
+/** Evaluates whether the Download Scheduler window is currently active (mirrors Rust core logic). */
+export function isSchedulerWindowActiveNow(
+  settings: Pick<
+    AppSettings,
+    "scheduler_enabled" | "scheduler_start_time" | "scheduler_end_time" | "scheduler_days"
+  >,
+  now: Date = new Date()
+): boolean {
+  if (!settings.scheduler_enabled) return true;
+  const days = settings.scheduler_days ?? [0, 1, 2, 3, 4, 5, 6];
+  if (days.length === 0) return false;
+  // Convert JS Sunday=0..Saturday=6 into Monday=0..Sunday=6
+  const weekdayMon0 = (now.getDay() + 6) % 7;
+  const minuteOfDay = now.getHours() * 60 + now.getMinutes();
+  const start = parseSchedulerHhmm(settings.scheduler_start_time) ?? 0;
+  const end = parseSchedulerHhmm(settings.scheduler_end_time) ?? 7 * 60;
+
+  if (start === end) return days.includes(weekdayMon0);
+  if (start < end) {
+    return days.includes(weekdayMon0) && minuteOfDay >= start && minuteOfDay < end;
+  }
+  if (minuteOfDay >= start) return days.includes(weekdayMon0);
+  if (minuteOfDay < end) return days.includes((weekdayMon0 + 6) % 7);
+  return false;
 }
 
 export function providerDisplayName(kind: DebridProviderKind): string {

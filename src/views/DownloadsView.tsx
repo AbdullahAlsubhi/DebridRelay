@@ -42,6 +42,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  AppSettings,
   DownloadStatus,
   DownloadTask,
   DownloadsSnapshot,
@@ -55,6 +56,7 @@ import {
   formatCompletedAtShort,
   formatEta,
   formatSpeed,
+  isSchedulerWindowActiveNow,
   providerAccent,
   providerDisplayName,
 } from "../lib/format";
@@ -74,6 +76,8 @@ interface DownloadsViewProps {
   isAndroid?: boolean;
   powerAction: PowerAction;
   onPowerActionChange: (action: PowerAction) => void;
+  schedulerSettings?: AppSettings;
+  onOpenSchedulerSettings?: () => void;
   onOpenQuickAdd: () => void;
   onOpenSubtitles: (target: { videoPath: string; taskId: string | null; title: string }) => void;
   onNotify: (type: "success" | "error" | "info", title: string, detail?: string) => void;
@@ -415,6 +419,8 @@ export const DownloadsView = memo(function DownloadsView({
   isAndroid = false,
   powerAction,
   onPowerActionChange,
+  schedulerSettings,
+  onOpenSchedulerSettings,
   onOpenQuickAdd,
   onOpenSubtitles,
   onNotify,
@@ -1620,6 +1626,34 @@ export const DownloadsView = memo(function DownloadsView({
                 </option>
               </select>
             </div>
+
+            {schedulerSettings?.scheduler_enabled && (() => {
+              const activeNow = isSchedulerWindowActiveNow(schedulerSettings);
+              const start = schedulerSettings.scheduler_start_time || "00:00";
+              const end = schedulerSettings.scheduler_end_time || "07:00";
+              const outsideLimit = schedulerSettings.scheduler_action_outside === "limit";
+              return (
+                <button
+                  type="button"
+                  onClick={onOpenSchedulerSettings}
+                  title={t("settings.schedulerTitle")}
+                  className={`db-press inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                    activeNow
+                      ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                      : "border-[#E78A4E]/40 bg-[#E78A4E]/12 text-[#E78A4E]"
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0" />
+                  <span dir="ltr" className="tabular-nums">
+                    {activeNow
+                      ? t("downloads.schedulerActive", { start, end })
+                      : outsideLimit
+                      ? t("downloads.schedulerLimitedUntil", { start })
+                      : t("downloads.schedulerPausedUntil", { start })}
+                  </span>
+                </button>
+              );
+            })()}
 
             {!isAndroid && (
               <div

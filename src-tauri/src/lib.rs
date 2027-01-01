@@ -867,6 +867,57 @@ fn migrate_legacy_data_dir(app_data: &Path, log_path: &Path) {
                 }
             });
 
+            // Background Download Scheduler (checks active time window every 15s)
+            let sched_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let mut last_enabled = false;
+                let mut last_in_window: Option<bool> = None;
+                let mut last_applied_limit: Option<u64> = None;
+
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+
+                    let Some(eng) = sched_handle.try_state::<AppEngine>() else {
+                        continue;
+                    };
+                    let Ok(settings) = eng.get_settings() else {
+                        continue;
+                    };
+
+                    if !settings.scheduler_enabled {
+                        if last_enabled {
+                            eng.apply_runtime_speed_limit_kbps(settings.speed_limit_kbps);
+                            last_enabled = false;
+                            last_in_window = None;
+                            last_applied_limit = None;
+                        }
+                        continue;
+                    }
+
+                    let in_window = debrid_core::is_scheduler_window_active_now(&settings);
+                    let target_limit =
+                        debrid_core::effective_speed_limit_kbps(&settings, in_window);
+                    if last_applied_limit != Some(target_limit) {
+                        eng.apply_runtime_speed_limit_kbps(target_limit);
+                        last_applied_limit = Some(target_limit);
+                    }
+
+                    if settings.scheduler_action_outside == "pause" {
+                        if !in_window && (!last_enabled || last_in_window == Some(true)) {
+                            let snap = eng.get_downloads_snapshot().await;
+                            if snap.active_count > 0 {
+                                let _ = eng.pause_all_downloads().await;
+                            }
+                        } else if in_window && last_in_window == Some(false) {
+                            let _ = eng.resume_all_downloads().await;
+                        }
+                    }
+
+                    last_enabled = true;
+                    last_in_window = Some(in_window);
+                }
+            });
+
             let initial_bridge_port = engine
                 .get_settings()
                 .map(|s| s.browser_bridge_port)
@@ -1023,11 +1074,31 @@ fn migrate_legacy_data_dir(app_data: &Path, log_path: &Path) {
             commands::get_autostart_enabled,
             commands::set_autostart_enabled,
         ])
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
 
-    if let Err(e) = run_result {
-        let msg = format!("Tauri runtime failed: {e}");
-        log_line(&boot_log, &msg);
-        show_windows_error_box("DebridRelay Runtime Error", &msg);
+    match run_result {
+        Ok(app) => {
+            app.run(|app_handle, event| {
+                #[cfg(target_os = "macos")]
+                if let tauri::RunEvent::Reopen {
+                    has_visible_windows: false,
+                    ..
+                } = event
+                {
+                    if let Some(win) = app_handle.get_webview_window("main") {
+                        let _ = win.show();
+                        let _ = win.unminimize();
+                        let _ = win.set_focus();
+                    }
+                }
+                #[cfg(not(target_os = "macos"))]
+                let _ = (app_handle, event);
+            });
+        }
+        Err(e) => {
+            let msg = format!("Tauri runtime failed: {e}");
+            log_line(&boot_log, &msg);
+            show_windows_error_box("DebridRelay Runtime Error", &msg);
+        }
     }
 }

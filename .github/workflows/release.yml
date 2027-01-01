@@ -1,4 +1,4 @@
-name: Release DebridRelay (Windows / Linux / Android)
+name: Release DebridRelay (Windows / Linux / macOS / Android)
 
 on:
   push:
@@ -21,6 +21,9 @@ jobs:
           - name: linux-x64
             platform: ubuntu-22.04
             args: "--bundles appimage,deb,rpm"
+          - name: macos-universal
+            platform: macos-latest
+            args: "--target universal-apple-darwin --bundles dmg"
 
     runs-on: ${{ matrix.platform }}
     steps:
@@ -52,19 +55,41 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
 
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Run debrid-core unit tests
+      - name: Run Rust unit tests
         run: cargo test -p debrid-core --release --lib -- --skip test_live_ --skip test_real_local_videos
+
+      - name: Verify src-tauri compilation & tests on macOS
+        if: matrix.platform == 'macos-latest'
+        run: cargo test -p debridrelay --lib
 
       - name: Build desktop installers
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
+          CI: true
         run: npx tauri build ${{ matrix.args }}
+
+      - name: Verify macOS Universal binary & DMG
+        if: matrix.platform == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_BIN=$(find target -path '*/release/bundle/macos/DebridRelay.app/Contents/MacOS/*' -type f | head -n 1)
+          test -f "$APP_BIN"
+          ARCHS=$(lipo -info "$APP_BIN")
+          echo "Universal binary slices: $ARCHS"
+          echo "$ARCHS" | grep -q "arm64"
+          echo "$ARCHS" | grep -q "x86_64"
+          DMG=$(find target -path '*/release/bundle/dmg/*.dmg' -type f | head -n 1)
+          test -f "$DMG"
+          ls -lh "$DMG"
 
       - name: Embed AppImage update metadata & generate zsync
         if: matrix.platform == 'ubuntu-22.04'
@@ -108,7 +133,9 @@ jobs:
             target/release/bundle/appimage/*.AppImage \
             target/release/bundle/appimage/*.AppImage.zsync \
             target/release/bundle/deb/*.deb \
-            target/release/bundle/rpm/*.rpm; do
+            target/release/bundle/rpm/*.rpm \
+            target/release/bundle/dmg/*.dmg \
+            target/*/release/bundle/dmg/*.dmg; do
             cp "$f" release-assets/
           done
           ls -lh release-assets/
@@ -270,27 +297,28 @@ jobs:
           NOTES=$(cat <<'EOF'
           ## DebridRelay Release
 
-          Prebuilt binaries for **Windows**, **Linux**, **Android**, and the companion **Browser Extension**:
+          Prebuilt binaries for **Windows**, **macOS**, **Linux**, **Android**, and the companion **Browser Extension**:
 
           - **Windows:** `*_x64-setup.exe` (NSIS installer) or `*_x64_en-US.msi`
+          - **macOS:** `*_universal.dmg` (Apple Silicon M1–M4 & Intel Universal `.app`)
           - **Linux:** `*.AppImage` (with embedded `AppImageUpdate` `.zsync` delta metadata), `*.deb` (Debian/Ubuntu), or `*.rpm` (Fedora/RHEL/openSUSE)
           - **Android:** `*_android_arm64-v8a.apk` (Android 7.0+ / arm64-v8a)
-          - **Browser Extension v2.0.0 (Free):** [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) · `DebridRelay-Extension-Edge-Chrome-*.zip` & `DebridRelay-Extension-Firefox-*.zip`
+          - **Browser Extension v2.0.2 (Free):** [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) · `DebridRelay-Extension-Edge-Chrome-*.zip` & `DebridRelay-Extension-Firefox-*.zip`
           - **Verification:** `SHA256SUMS.txt`
 
-          ### Highlights in v0.14.6
-          - **Native Android Video & Audio Downloader:** Built-in web video & audio quality selection (`4K`, `1440p`, `1080p`, `720p`, `480p`, `Audio Only M4A`) now works natively on Android with parallel Rust stream downloads and lossless on-device MP4 muxing (no extra downloads or setup)
-          - **Batch & Playlist Link Grabber:** Paste a playlist URL or multiple video links (one per line) into **Search** or **Quick Add** — pick individual items with checkboxes and quick filter, choose one resolution or audio format for the whole batch, and optionally group playlists into a clean subfolder
-          - **Auto-Categorize Downloads by File Type:** Optional setting (**Settings → Downloads**) that routes single downloads into `Videos`, `Music`, `Archives`, `Programs`, `Documents`, and `Images` with built-in guardrails (multi-file packs stay intact, manual folders are respected, Save Location pre-fills cleanly, and subtitles stay beside their video)
-          - **Refresh Expired Download Link:** Update the URL on any paused or failed direct download (e.g. expired `403`/`410` links) and resume right from the exact saved byte offset without losing existing progress
-          - **Includes Everything from v0.14.5:** Zero-click Browser Extension v2.0.0 (compact single-screen popup + floating video pill with drag & reset position), smart link auto-detection, duplicate download protection, unopened file highlighting, and Linux `AppImageUpdate` `.zsync` metadata
+          ### Highlights in v0.14.7
+          - **macOS Universal Support:** Native Apple Silicon & Intel `.dmg` build with LaunchAgent autostart, macOS browser native messaging (Chrome, Brave, Edge, Arc, Vivaldi, Firefox), `pbpaste` clipboard monitoring, Dock reopen, IINA/mpv/VLC playback, and 1-command `install.sh` setup
+          - **Download Scheduler:** Schedule full-speed transfer windows by time and day of week (**Settings → Downloads**), automatically pausing or throttling downloads outside scheduled hours with a live clickable status pill in **Downloads**
+          - **Smarter Clipboard Auto-Monitor:** Now detects copied web video & playlist links (in addition to magnets, Debrid links, and direct files) and opens the quality/playlist picker in one click — no Debrid account required
+          - **Browser Extension v2.0.2 (Live on Chrome Web Store):** Fixed CMAF/fMP4 video detection on X/Twitter and HLS sites, removed unused permissions, and added a 1-click extension install button for first-time desktop users
+          - **Includes Everything from v0.14.6:** Native Android 4K video/audio downloader, Batch & Playlist Link Grabber, Auto-Categorize downloads by file type, and Refresh Expired Download Link with byte-exact resume
 
           ### Quick Install
           **Windows (PowerShell):**
           ```powershell
           irm https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/install.ps1 | iex
           ```
-          **Linux (AppImage):**
+          **macOS & Linux:**
           ```bash
           curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/install.sh | sh
           ```

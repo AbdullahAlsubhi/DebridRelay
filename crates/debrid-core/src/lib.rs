@@ -222,6 +222,18 @@ impl AppEngine {
         settings.torbox_seed_preference = settings.torbox_seed_preference.clamp(1, 3);
         settings.subtitles_per_language = settings.subtitles_per_language.clamp(1, 5);
         settings.watch_list_interval_mins = settings.watch_list_interval_mins.clamp(10, 720);
+        if parse_scheduler_hhmm(&settings.scheduler_start_time).is_none() {
+            settings.scheduler_start_time = "00:00".to_string();
+        }
+        if parse_scheduler_hhmm(&settings.scheduler_end_time).is_none() {
+            settings.scheduler_end_time = "07:00".to_string();
+        }
+        settings.scheduler_days.retain(|d| *d <= 6);
+        settings.scheduler_days.sort_unstable();
+        settings.scheduler_days.dedup();
+        if settings.scheduler_action_outside != "limit" {
+            settings.scheduler_action_outside = "pause".to_string();
+        }
         if !settings.download_dir.trim().is_empty()
             && !settings
                 .recent_download_dirs
@@ -392,6 +404,23 @@ impl AppEngine {
                     if name.ends_with(".appimage") {
                         break;
                     }
+                } else if cfg!(target_os = "macos") && name.ends_with(".dmg") {
+                    let is_arm_asset = name.contains("aarch64") || name.contains("arm64");
+                    let is_x64_asset = name.contains("x64") || name.contains("x86_64");
+                    let arch_match = if cfg!(target_arch = "aarch64") {
+                        is_arm_asset || name.contains("universal")
+                    } else {
+                        is_x64_asset || name.contains("universal")
+                    };
+                    if arch_match || download_url.is_none() {
+                        download_url = a
+                            .get("browser_download_url")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string());
+                        if arch_match {
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -400,6 +429,12 @@ impl AppEngine {
                 "windows-x86_64"
             } else if cfg!(target_os = "android") {
                 "android-aarch64"
+            } else if cfg!(target_os = "macos") {
+                if cfg!(target_arch = "aarch64") {
+                    "darwin-aarch64"
+                } else {
+                    "darwin-x86_64"
+                }
             } else {
                 "linux-x86_64"
             };
@@ -1325,6 +1360,17 @@ impl AppEngine {
 
     pub async fn resume_all_downloads(&self) -> Result<usize> {
         self.downloads.resume_all().await
+    }
+
+    pub fn apply_runtime_speed_limit_kbps(&self, limit_kbps: u64) {
+        self.downloads.apply_runtime_speed_limit_kbps(limit_kbps);
+    }
+
+    pub fn is_scheduler_window_active(&self) -> bool {
+        match self.storage.get_settings() {
+            Ok(s) => is_scheduler_window_active_now(&s),
+            Err(_) => true,
+        }
     }
 
     pub async fn move_download_to_top(&self, id: &str) -> Result<()> {
@@ -3600,4 +3646,106 @@ mod tests {
         assert_eq!(apply_category_folder(Path::new("/downloads/Movies"), "clip.mp4"), None);
         assert_eq!(apply_category_folder(Path::new("/downloads/Season 01"), "clip.mp4"), None);
     }
+
+    #[test]
+    fn download_scheduler_window_handles_daytime_overnight_and_weekdays() {
+        let mut s = AppSettings::default();
+        s.scheduler_enabled = true;
+        s.scheduler_days = vec![0, 1, 2, 3, 4];
+
+        s.scheduler_start_time = "09:00".into();
+        s.scheduler_end_time = "17:00".into();
+        assert!(is_scheduler_window_active_at(&s, 0, 9 * 60));
+        assert!(is_scheduler_window_active_at(&s, 2, 12 * 60 + 30));
+        assert!(!is_scheduler_window_active_at(&s, 0, 17 * 60));
+        assert!(!is_scheduler_window_active_at(&s, 5, 12 * 60));
+
+        s.scheduler_start_time = "23:00".into();
+        s.scheduler_end_time = "07:00".into();
+        assert!(is_scheduler_window_active_at(&s, 0, 23 * 60 + 15));
+        assert!(is_scheduler_window_active_at(&s, 5, 3 * 60));
+        assert!(!is_scheduler_window_active_at(&s, 6, 3 * 60));
+        assert!(!is_scheduler_window_active_at(&s, 1, 14 * 60));
+
+        s.speed_limit_kbps = 0;
+        s.scheduler_action_outside = "limit".into();
+        s.scheduler_outside_speed_kbps = 500;
+        assert_eq!(effective_speed_limit_kbps(&s, true), 0);
+        assert_eq!(effective_speed_limit_kbps(&s, false), 500);
+
+        s.scheduler_enabled = false;
+        assert_eq!(effective_speed_limit_kbps(&s, false), 0);
+    }
+}
+
+/// Parses `"HH:MM"` (24-hour clock) into minutes since midnight (`0..1440`).
+pub fn parse_scheduler_hhmm(raw: &str) -> Option<u16> {
+    let trimmed = raw.trim();
+    let (h_str, m_str) = trimmed.split_once(':')?;
+    let h: u16 = h_str.trim().parse().ok()?;
+    let m: u16 = m_str.trim().parse().ok()?;
+    if h < 24 && m < 60 {
+        Some(h * 60 + m)
+    } else {
+        None
+    }
+}
+
+/// Evaluates whether the Download Scheduler is currently inside its active transfer window
+/// for a given `(weekday_mon0, minute_of_day)` where `weekday_mon0` is `0 = Mon .. 6 = Sun`.
+pub fn is_scheduler_window_active_at(
+    settings: &AppSettings,
+    weekday_mon0: u8,
+    minute_of_day: u16,
+) -> bool {
+    if !settings.scheduler_enabled {
+        return true;
+    }
+    if settings.scheduler_days.is_empty() {
+        return false;
+    }
+    let start = parse_scheduler_hhmm(&settings.scheduler_start_time).unwrap_or(0);
+    let end = parse_scheduler_hhmm(&settings.scheduler_end_time).unwrap_or(7 * 60);
+
+    if start == end {
+        return settings.scheduler_days.contains(&weekday_mon0);
+    }
+    if start < end {
+        settings.scheduler_days.contains(&weekday_mon0)
+            && minute_of_day >= start
+            && minute_of_day < end
+    } else {
+        if minute_of_day >= start {
+            settings.scheduler_days.contains(&weekday_mon0)
+        } else if minute_of_day < end {
+            let prev_day = (weekday_mon0 + 6) % 7;
+            settings.scheduler_days.contains(&prev_day)
+        } else {
+            false
+        }
+    }
+}
+
+pub fn is_scheduler_window_active_now(settings: &AppSettings) -> bool {
+    use chrono::{Datelike, Local, Timelike};
+    let now = Local::now();
+    let weekday_mon0 = now.weekday().num_days_from_monday() as u8;
+    let minute_of_day = (now.hour() as u16) * 60 + (now.minute() as u16);
+    is_scheduler_window_active_at(settings, weekday_mon0, minute_of_day)
+}
+
+pub fn effective_speed_limit_kbps(settings: &AppSettings, in_window: bool) -> u64 {
+    if settings.scheduler_enabled
+        && !in_window
+        && settings.scheduler_action_outside == "limit"
+        && settings.scheduler_outside_speed_kbps > 0
+    {
+        settings.scheduler_outside_speed_kbps
+    } else {
+        settings.speed_limit_kbps
+    }
+}
+
+pub fn effective_speed_limit_kbps_now(settings: &AppSettings) -> u64 {
+    effective_speed_limit_kbps(settings, is_scheduler_window_active_now(settings))
 }

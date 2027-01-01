@@ -549,19 +549,25 @@ impl DownloadManager {
     }
 
     pub async fn update_settings(&self, settings: AppSettings) {
-        let new_limit = settings.speed_limit_kbps;
+        let new_limit = crate::effective_speed_limit_kbps_now(&settings);
+        self.apply_runtime_speed_limit_kbps(new_limit);
+        *self.inner.settings.write().await = settings;
+        self.enforce_concurrency_and_order().await;
+    }
+
+    /// Updates the live token-bucket / pacer speed cap without modifying persisted settings.
+    /// Used by the background Download Scheduler to throttle outside scheduled hours cleanly.
+    pub fn apply_runtime_speed_limit_kbps(&self, limit_kbps: u64) {
         let prev_limit = self
             .inner
             .speed_limit_kbps
-            .swap(new_limit, Ordering::Relaxed);
-        if prev_limit != new_limit {
+            .swap(limit_kbps, Ordering::Relaxed);
+        if prev_limit != limit_kbps {
             if let Ok(mut slot) = self.inner.pacer_next_slot.lock() {
                 *slot = Instant::now();
             }
-            let _ = self.inner.speed_limit_tx.send(new_limit);
+            let _ = self.inner.speed_limit_tx.send(limit_kbps);
         }
-        *self.inner.settings.write().await = settings;
-        self.enforce_concurrency_and_order().await;
     }
 
     pub async fn snapshot(&self) -> DownloadsSnapshot {

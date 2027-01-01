@@ -169,6 +169,17 @@ pub fn find_ffmpeg_binary() -> Option<PathBuf> {
             }
         }
 
+        // macOS Finder-launched apps inherit a minimal PATH that omits Homebrew directories
+        #[cfg(target_os = "macos")]
+        {
+            for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+                let cand = Path::new(dir).join(bin_name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+
         None
     }
 }

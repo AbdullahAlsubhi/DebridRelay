@@ -875,6 +875,33 @@ fn detect_default_linux_player() -> Option<String> {
     None
 }
 
+#[cfg(target_os = "macos")]
+fn detect_default_macos_player() -> Option<String> {
+    let app_bins = [
+        "/Applications/IINA.app/Contents/MacOS/iina-cli",
+        "/Applications/VLC.app/Contents/MacOS/VLC",
+        "/opt/homebrew/bin/mpv",
+        "/usr/local/bin/mpv",
+        "/Applications/mpv.app/Contents/MacOS/mpv",
+    ];
+    for p in app_bins {
+        if std::path::Path::new(p).is_file() {
+            return Some(p.to_string());
+        }
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for bin in ["iina-cli", "mpv", "vlc"] {
+            for dir in std::env::split_paths(&path_var) {
+                let p = dir.join(bin);
+                if p.is_file() {
+                    return Some(p.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
 #[tauri::command]
 pub fn stream_url(
     engine: State<'_, AppEngine>,
@@ -910,7 +937,13 @@ pub fn stream_url(
         } else {
             detect_default_linux_player()
         };
-        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+        #[cfg(target_os = "macos")]
+        let chosen_player = if !custom_player.is_empty() {
+            Some(custom_player)
+        } else {
+            detect_default_macos_player()
+        };
+        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
         let chosen_player = if !custom_player.is_empty() {
             Some(custom_player)
         } else {
@@ -1066,7 +1099,26 @@ pub fn read_clipboard_text(manual: Option<bool>) -> CmdResult<Option<String>> {
         }
         return Ok(None);
     }
-    #[cfg(not(any(target_os = "windows", target_os = "android", target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = manual;
+        if let Ok(out) = std::process::Command::new("pbpaste").output() {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let trimmed = text.trim();
+                if !trimmed.is_empty() && trimmed.len() <= 4096 {
+                    return Ok(Some(trimmed.to_string()));
+                }
+            }
+        }
+        return Ok(None);
+    }
+    #[cfg(not(any(
+        target_os = "windows",
+        target_os = "android",
+        target_os = "linux",
+        target_os = "macos"
+    )))]
     {
         let _ = manual;
         Ok(None)
@@ -1133,7 +1185,30 @@ pub fn trigger_power_action(action: String) -> CmdResult<String> {
             _ => return Err(format!("Unknown power action: {action}")),
         }
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        match action.as_str() {
+            "sleep" => {
+                std::process::Command::new("pmset")
+                    .arg("sleepnow")
+                    .spawn()
+                    .map_err(err_str)?;
+                return Ok("Putting Mac to sleep...".into());
+            }
+            "shutdown" => {
+                std::process::Command::new("osascript")
+                    .args(["-e", "tell application \"System Events\" to shut down"])
+                    .spawn()
+                    .map_err(err_str)?;
+                return Ok("Shutting down Mac...".into());
+            }
+            "cancel_shutdown" => {
+                return Ok("Shutdown cancelled.".into());
+            }
+            _ => return Err(format!("Unknown power action: {action}")),
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         Err(format!("Power action '{action}' is not supported on this OS."))
     }
@@ -1515,6 +1590,8 @@ pub async fn download_and_install_update(
         "apk"
     } else if lower_url.ends_with(".msi") {
         "msi"
+    } else if lower_url.ends_with(".dmg") {
+        "dmg"
     } else if lower_url.ends_with(".appimage") {
         "AppImage"
     } else if lower_url.ends_with(".deb") {
@@ -2016,7 +2093,18 @@ pub fn get_autostart_enabled() -> CmdResult<bool> {
         }
         return Ok(false);
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            let plist = std::path::PathBuf::from(home)
+                .join("Library")
+                .join("LaunchAgents")
+                .join("app.debridrelay.desktop.plist");
+            return Ok(plist.exists());
+        }
+        return Ok(false);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         Ok(false)
     }
@@ -2094,7 +2182,36 @@ pub fn set_autostart_enabled(enabled: bool) -> CmdResult<bool> {
             return Ok(false);
         }
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        let Some(home) = std::env::var_os("HOME") else {
+            return Err("Could not locate HOME directory".into());
+        };
+        let dir = std::path::PathBuf::from(home)
+            .join("Library")
+            .join("LaunchAgents");
+        let plist = dir.join("app.debridrelay.desktop.plist");
+        if enabled {
+            let exe = std::env::current_exe()
+                .map_err(err_str)?
+                .to_string_lossy()
+                .to_string();
+            let escaped = exe
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            std::fs::create_dir_all(&dir).map_err(err_str)?;
+            let content = format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key>\n  <string>app.debridrelay.desktop</string>\n  <key>ProgramArguments</key>\n  <array>\n    <string>{escaped}</string>\n    <string>--minimized</string>\n  </array>\n  <key>RunAtLoad</key>\n  <true/>\n</dict>\n</plist>\n"
+            );
+            std::fs::write(&plist, content).map_err(err_str)?;
+            return Ok(true);
+        } else {
+            let _ = std::fs::remove_file(&plist);
+            return Ok(false);
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         let _ = enabled;
         Ok(false)
