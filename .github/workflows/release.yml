@@ -81,15 +81,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_BIN=$(find target -path '*/release/bundle/macos/DebridRelay.app/Contents/MacOS/*' -type f | head -n 1)
-          test -f "$APP_BIN"
-          ARCHS=$(lipo -info "$APP_BIN")
-          echo "Universal binary slices: $ARCHS"
-          echo "$ARCHS" | grep -q "arm64"
-          echo "$ARCHS" | grep -q "x86_64"
           DMG=$(find target -path '*/release/bundle/dmg/*.dmg' -type f | head -n 1)
           test -f "$DMG"
           ls -lh "$DMG"
+          MNT=$(mktemp -d)
+          hdiutil attach "$DMG" -mountpoint "$MNT" -nobrowse -quiet
+          trap 'hdiutil detach "$MNT" -quiet 2>/dev/null || true; rm -rf "$MNT"' EXIT
+          APP_BIN=$(find "$MNT" -path '*/DebridRelay.app/Contents/MacOS/*' -type f | head -n 1)
+          test -f "$APP_BIN"
+          ARCHS=$(lipo -info "$APP_BIN")
+          echo "Universal binary slices inside DMG: $ARCHS"
+          echo "$ARCHS" | grep -q "arm64"
+          echo "$ARCHS" | grep -q "x86_64"
+          test -f "$MNT/DebridRelay.app/Contents/Info.plist"
+          hdiutil detach "$MNT" -quiet
+          trap - EXIT
+          rm -rf "$MNT"
 
       - name: Embed AppImage update metadata & generate zsync
         if: matrix.platform == 'ubuntu-22.04'

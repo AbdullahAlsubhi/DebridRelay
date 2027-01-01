@@ -744,6 +744,7 @@ pub fn reveal_in_folder(path: String) -> CmdResult<()> {
     }
     #[cfg(not(target_os = "android"))]
     {
+        #[allow(unused_variables)]
         let p = Path::new(&path);
         #[cfg(target_os = "windows")]
         {
