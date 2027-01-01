@@ -305,10 +305,8 @@ jobs:
           sed 's/^          //' <<EOF > "$NOTES_FILE"
           ## What's New in ${TAG}
 
-          - **Smart In-App Extension Prompt:** Automatically suggests the official [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/) extensions on **Home** and empty **Downloads** — and hides itself automatically as soon as your extension connects.
-          - **Zero-Config Extension Settings:** Removed the manual token UI in **Settings → Browser Extension** and added side-by-side 1-click Chrome Web Store and Firefox Add-ons install buttons (with manual unpacked tools neatly tucked under a collapsed section).
-          - **Updated Default Search Placeholders:** Cleaned up default search placeholders across all 8 built-in languages.
-          - **Includes Everything from \`v0.14.7\`:** macOS Universal \`*_universal.dmg\` (Apple Silicon & Intel), **Download Scheduler**, smarter **Clipboard Auto-Monitor** for web videos & playlists, and Browser Extension \`v2.0.2\`.
+          - **Full Romanian (\`Română\`) Language Support:** Added complete Romanian translation across the entire app UI (now 9 built-in languages), Romanian subtitle fetching & auto-sync (OpenSubtitles, SubDL, Subf2m, YIFY, Wyzie — including proper encoding for legacy Romanian \`.srt\` files), and Romanian (\`ROM\`) search language detection & filtering.
+          - **Includes Everything from \`v0.14.8\` & \`v0.14.7\`:** Smart auto-hiding Chrome/Brave/Edge & Firefox extension prompt, zero-config Extension Settings, macOS Universal \`*_universal.dmg\` (Apple Silicon & Intel), **Download Scheduler**, smarter **Clipboard Auto-Monitor** for web videos & playlists, and Browser Extension \`v2.0.2\`.
 
           ---
 
