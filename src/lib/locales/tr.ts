@@ -94,7 +94,7 @@ export const TR: Record<TranslationKey, string> = {
   "home.dismissTip": "İpucunu kapat",
   "home.searchHeading": "Ara",
   "home.pasteMagnetUrl": "Magnet / URL Yapıştır",
-  "home.searchPlaceholder": "Film, anime, dizi, FitGirl oyunları, yazılım ara...",
+  "home.searchPlaceholder": "Eklentilerde arayın veya video, oynatma listesi ya da magnet bağlantısı yapıştırın...",
   "home.searchPlaceholderMobile": "Film, anime, dizi, oyun ara...",
   "home.recentSearches": "Son Aramalar",
   "home.currentDownloads": "Mevcut İndirmeler ({count})",
@@ -117,7 +117,7 @@ export const TR: Record<TranslationKey, string> = {
   "home.deleteFromDevice": "Dosyayı cihazdan sil",
 
   // Search
-  "search.placeholder": "FitGirl, EZTV, LimeTorrents, Knaben, TPB, SolidTorrents, Nyaa üzerinde torrent ara...",
+  "search.placeholder": "LinuxTracker, yüklü eklentiler veya Torznab dizinlerinde ara...",
   "search.placeholderMobile": "Film, anime, dizi, oyun ara...",
   "search.cat.all": "Tümü",
   "search.cat.movies": "Filmler",

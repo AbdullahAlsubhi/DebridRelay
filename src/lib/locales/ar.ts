@@ -94,7 +94,7 @@ export const AR: Record<TranslationKey, string> = {
   "home.dismissTip": "إغلاق التلميح",
   "home.searchHeading": "البحث",
   "home.pasteMagnetUrl": "لصق رابط / Magnet",
-  "home.searchPlaceholder": "ابحث عن أفلام، أنمي، مسلسلات، ألعاب FitGirl، برامج...",
+  "home.searchPlaceholder": "ابحث في الإضافات المُعدّة، أو الصق رابط فيديو أو قائمة تشغيل أو مغناطيس...",
   "home.searchPlaceholderMobile": "ابحث عن أفلام، أنمي، مسلسلات، ألعاب...",
   "home.recentSearches": "عمليات البحث الأخيرة",
   "home.currentDownloads": "التنزيلات الحالية ({count})",
@@ -117,7 +117,7 @@ export const AR: Record<TranslationKey, string> = {
   "home.deleteFromDevice": "حذف الملف من الجهاز",
 
   // Search
-  "search.placeholder": "ابحث عبر FitGirl وEZTV وLimeTorrents وKnaben وTPB وSolidTorrents وNyaa...",
+  "search.placeholder": "ابحث عبر LinuxTracker والإضافات المثبّتة وفهارس Torznab...",
   "search.placeholderMobile": "ابحث عن أفلام، أنمي، مسلسلات، ألعاب...",
   "search.cat.all": "الكل",
   "search.cat.movies": "أفلام",

@@ -92,7 +92,7 @@ export const EN = {
   "home.dismissTip": "Dismiss tip",
   "home.searchHeading": "Search",
   "home.pasteMagnetUrl": "Paste Magnet / URL",
-  "home.searchPlaceholder": "Search movies, anime, TV shows, FitGirl games, software...",
+  "home.searchPlaceholder": "Search configured plugins, or paste a video, playlist, or magnet URL...",
   "home.searchPlaceholderMobile": "Search movies, anime, TV shows, games...",
   "home.recentSearches": "Recent Searches",
   "home.currentDownloads": "Current Downloads ({count})",
@@ -115,7 +115,7 @@ export const EN = {
   "home.deleteFromDevice": "Delete file from device",
 
   // Search
-  "search.placeholder": "Search torrents across FitGirl, EZTV, LimeTorrents, Knaben, TPB, SolidTorrents, Nyaa...",
+  "search.placeholder": "Search LinuxTracker, installed plugins, or Torznab indexers...",
   "search.placeholderMobile": "Search movies, anime, TV, games...",
   "search.cat.all": "All",
   "search.cat.movies": "Movies",

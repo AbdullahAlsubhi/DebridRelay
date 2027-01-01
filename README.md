@@ -89,7 +89,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
     <td><img src="docs/images/screen-plugins.png" alt="Search Plugins modal supporting user-installed qBittorrent .py plugins and Torznab endpoints" /></td>
   </tr>
   <tr>
-    <th align="center">Multi-Connection Rust Downloads, Packs &amp; Checksums</th>
+    <th align="center">Multi-Connection Rust Downloads, Scheduler &amp; Checksums</th>
     <th align="center">Debrid Cloud Manager &amp; Remote ZIP Browser</th>
   </tr>
   <tr>
@@ -126,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
   - Switch between multiple user-configured accounts in one click, inspect individual files inside cloud jobs or remote `.zip` archives over HTTP byte-range, copy direct links, or stream straight to **VLC / mpv** (and native Android video players).
 - **Extensible Plugin-Based Search (qBittorrent Plugins + Torznab)**
   - Ships clean out of the box with **LinuxTracker** (open-source Linux &amp; BSD distribution ISO index).
-  - Open **Search plugins...** right inside the Search view on **Windows, Linux, and Android** to:
+  - Open **Search plugins...** right inside the Search view on **Windows, macOS, Linux, and Android** to:
     - Install user-selected qBittorrent-compatible `.py` search plugins by **URL**, **local file**, or plugin registry sync (Android bundles Python 3.13 natively; desktop uses system Python 3).
     - Import existing plugins from a local qBittorrent installation (`nova3/engines`) in one click on desktop.
     - Connect custom **Torznab** endpoints (**Jackett / Prowlarr**) with automatic local server detection.
@@ -185,7 +185,7 @@ npm run tauri dev
 # Run Rust core unit tests
 cargo test -p debrid-core --lib -- --skip test_live_
 
-# Build desktop installers (Windows: NSIS/MSI | Linux: AppImage/deb/rpm)
+# Build desktop installers (Windows: NSIS/MSI | macOS: Universal DMG | Linux: AppImage/deb/rpm)
 npm run tauri build
 
 # Build Android APK (requires Android SDK + NDK + aarch64-linux-android target)

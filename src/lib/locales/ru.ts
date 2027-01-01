@@ -94,7 +94,7 @@ export const RU: Record<TranslationKey, string> = {
   "home.dismissTip": "Скрыть совет",
   "home.searchHeading": "Поиск",
   "home.pasteMagnetUrl": "Вставить Magnet / URL",
-  "home.searchPlaceholder": "Поиск фильмов, аниме, сериалов, игр FitGirl, софта...",
+  "home.searchPlaceholder": "Поиск по плагинам или вставьте ссылку на видео, плейлист или magnet...",
   "home.searchPlaceholderMobile": "Фильмы, аниме, сериалы, игры...",
   "home.recentSearches": "Недавние запросы",
   "home.currentDownloads": "Текущие загрузки ({count})",
@@ -117,7 +117,7 @@ export const RU: Record<TranslationKey, string> = {
   "home.deleteFromDevice": "Удалить файл с устройства",
 
   // Search
-  "search.placeholder": "Поиск торрентов на FitGirl, EZTV, LimeTorrents, Knaben, TPB, SolidTorrents, Nyaa...",
+  "search.placeholder": "Поиск в LinuxTracker, установленных плагинах и индексаторах Torznab...",
   "search.placeholderMobile": "Фильмы, аниме, сериалы, игры...",
   "search.cat.all": "Все",
   "search.cat.movies": "Фильмы",

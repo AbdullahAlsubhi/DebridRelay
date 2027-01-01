@@ -94,7 +94,7 @@ export const DE: Record<TranslationKey, string> = {
   "home.dismissTip": "Tipp ausblenden",
   "home.searchHeading": "Suche",
   "home.pasteMagnetUrl": "Magnet / URL einfügen",
-  "home.searchPlaceholder": "Filme, Anime, Serien, FitGirl-Spiele, Software suchen...",
+  "home.searchPlaceholder": "Plugins durchsuchen oder Video-, Playlist- oder Magnet-Link einfügen...",
   "home.searchPlaceholderMobile": "Filme, Anime, Serien, Spiele suchen...",
   "home.recentSearches": "Letzte Suchen",
   "home.currentDownloads": "Aktuelle Downloads ({count})",
@@ -117,7 +117,7 @@ export const DE: Record<TranslationKey, string> = {
   "home.deleteFromDevice": "Datei vom Gerät löschen",
 
   // Search
-  "search.placeholder": "Torrents auf FitGirl, EZTV, LimeTorrents, Knaben, TPB, SolidTorrents, Nyaa durchsuchen...",
+  "search.placeholder": "In LinuxTracker, installierten Plugins oder Torznab-Indexern suchen...",
   "search.placeholderMobile": "Filme, Anime, Serien, Spiele suchen...",
   "search.cat.all": "Alle",
   "search.cat.movies": "Filme",
