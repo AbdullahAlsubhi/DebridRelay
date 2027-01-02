@@ -1,7 +1,8 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   Bug,
+  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardCopy,
@@ -138,6 +139,56 @@ const SUBTITLE_LANGS: { code: string; label: string }[] = [
   { code: "nl", label: "Dutch" },
   { code: "pl", label: "Polish" },
   { code: "ro", label: "Romanian" },
+  { code: "ta", label: "Tamil" },
+  { code: "te", label: "Telugu" },
+  { code: "ml", label: "Malayalam" },
+  { code: "kn", label: "Kannada" },
+  { code: "bn", label: "Bengali" },
+  { code: "pa", label: "Punjabi" },
+  { code: "ur", label: "Urdu" },
+  { code: "mr", label: "Marathi" },
+  { code: "gu", label: "Gujarati" },
+  { code: "si", label: "Sinhala" },
+  { code: "ne", label: "Nepali" },
+  { code: "vi", label: "Vietnamese" },
+  { code: "th", label: "Thai" },
+  { code: "id", label: "Indonesian" },
+  { code: "ms", label: "Malay" },
+  { code: "tl", label: "Tagalog" },
+  { code: "my", label: "Burmese" },
+  { code: "km", label: "Khmer" },
+  { code: "el", label: "Greek" },
+  { code: "cs", label: "Czech" },
+  { code: "sk", label: "Slovak" },
+  { code: "hu", label: "Hungarian" },
+  { code: "bg", label: "Bulgarian" },
+  { code: "hr", label: "Croatian" },
+  { code: "sr", label: "Serbian" },
+  { code: "sl", label: "Slovenian" },
+  { code: "bs", label: "Bosnian" },
+  { code: "uk", label: "Ukrainian" },
+  { code: "be", label: "Belarusian" },
+  { code: "sv", label: "Swedish" },
+  { code: "no", label: "Norwegian" },
+  { code: "da", label: "Danish" },
+  { code: "fi", label: "Finnish" },
+  { code: "is", label: "Icelandic" },
+  { code: "he", label: "Hebrew" },
+  { code: "et", label: "Estonian" },
+  { code: "lv", label: "Latvian" },
+  { code: "lt", label: "Lithuanian" },
+  { code: "sq", label: "Albanian" },
+  { code: "mk", label: "Macedonian" },
+  { code: "ka", label: "Georgian" },
+  { code: "hy", label: "Armenian" },
+  { code: "az", label: "Azerbaijani" },
+  { code: "kk", label: "Kazakh" },
+  { code: "ca", label: "Catalan" },
+  { code: "eu", label: "Basque" },
+  { code: "gl", label: "Galician" },
+  { code: "af", label: "Afrikaans" },
+  { code: "ku", label: "Kurdish" },
+  { code: "sw", label: "Swahili" },
 ];
 
 function Switch({
@@ -193,12 +244,14 @@ function SettingRow({
 
 function ToggleRow({
   label,
+  badge,
   hint,
   checked,
   disabled = false,
   onChange,
 }: {
   label: string;
+  badge?: string;
   hint?: string;
   checked: boolean;
   disabled?: boolean;
@@ -214,7 +267,14 @@ function ToggleRow({
       }`}
     >
       <div className="min-w-0">
-        <div className="text-xs font-medium text-[#EAE0CC]">{label}</div>
+        <div className="flex items-center gap-2 text-xs font-medium text-[#EAE0CC]">
+          <span>{label}</span>
+          {badge && (
+            <span className="rounded border border-[#E78A4E]/40 bg-[#E78A4E]/12 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#E78A4E]">
+              {badge}
+            </span>
+          )}
+        </div>
         {hint && <div className="text-[11px] text-[#99896E] mt-0.5">{hint}</div>}
       </div>
       <div onClick={(e) => e.stopPropagation()} className="shrink-0">
@@ -351,9 +411,51 @@ export const SettingsView = memo(function SettingsView({
   const [includeDebugFilenames, setIncludeDebugFilenames] = useState(false);
   const [debugPreview, setDebugPreview] = useState<string | null>(null);
   const [loadingDebug, setLoadingDebug] = useState(false);
+  const [subLangDropdownOpen, setSubLangDropdownOpen] = useState(false);
+  const [subLangSearch, setSubLangSearch] = useState("");
+  const subLangDropdownRef = useRef<HTMLDivElement | null>(null);
   const [appVersion, setAppVersion] = useState<string>(
     initialUpdateResult?.current_version ?? ""
   );
+
+  useEffect(() => {
+    if (!subLangDropdownOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        subLangDropdownRef.current &&
+        !subLangDropdownRef.current.contains(e.target as Node)
+      ) {
+        setSubLangDropdownOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSubLangDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [subLangDropdownOpen]);
+
+  const sortedSubLangs = useMemo(() => {
+    return SUBTITLE_LANGS.map((sl) => ({
+      ...sl,
+      localized: translateSubLang(lang, sl.code, sl.label),
+    })).sort((a, b) => a.localized.localeCompare(b.localized, lang));
+  }, [lang]);
+
+  const filteredSubLangs = useMemo(() => {
+    const q = subLangSearch.trim().toLowerCase();
+    if (!q) return sortedSubLangs;
+    return sortedSubLangs.filter(
+      (sl) =>
+        sl.localized.toLowerCase().includes(q) ||
+        sl.label.toLowerCase().includes(q) ||
+        sl.code.toLowerCase().includes(q)
+    );
+  }, [sortedSubLangs, subLangSearch]);
 
   useEffect(() => {
     let active = true;
@@ -2062,6 +2164,7 @@ export const SettingsView = memo(function SettingsView({
                 />
                 <ToggleRow
                   label={t("settings.autoSyncTiming")}
+                  badge="Beta"
                   checked={draft.auto_sync_subtitles}
                   onChange={(v) => setDraft({ ...draft, auto_sync_subtitles: v })}
                 />
@@ -2092,28 +2195,122 @@ export const SettingsView = memo(function SettingsView({
                 </SettingRow>
               </section>
 
-              <section className="rounded-xl border border-[#D4BE98]/12 bg-[#222226] p-4 space-y-2.5">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#99896E]">
-                  {t("settings.languages")}
+              <section className="rounded-xl border border-[#D4BE98]/12 bg-[#222226] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#99896E]">
+                    {t("settings.languages")}
+                  </div>
+                  <span className="text-[11px] text-[#99896E] tabular-nums">
+                    {(draft.subtitle_languages ?? []).length} / {SUBTITLE_LANGS.length}
+                  </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUBTITLE_LANGS.map((sl) => {
-                    const active = (draft.subtitle_languages ?? []).includes(sl.code);
-                    return (
-                      <button
-                        key={sl.code}
-                        type="button"
-                        onClick={() => toggleSubtitleLanguage(sl.code)}
-                        className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                          active
-                            ? "border-[#E78A4E]/55 bg-[#E78A4E]/15 text-[#E78A4E]"
-                            : "border-[#D4BE98]/12 bg-[#161619] text-[#99896E] hover:text-[#EAE0CC]"
-                        }`}
-                      >
-                        {translateSubLang(lang, sl.code, sl.label)}
-                      </button>
-                    );
-                  })}
+
+                {/* Selected subtitle language pills */}
+                {(draft.subtitle_languages ?? []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(draft.subtitle_languages ?? []).map((code) => {
+                      const found = SUBTITLE_LANGS.find((sl) => sl.code === code);
+                      const label = translateSubLang(lang, code, found?.label ?? code.toUpperCase());
+                      return (
+                        <span
+                          key={code}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E78A4E]/50 bg-[#E78A4E]/14 px-2.5 py-1 text-xs font-medium text-[#E78A4E]"
+                        >
+                          <span>{label}</span>
+                          <button
+                            type="button"
+                            onClick={() => toggleSubtitleLanguage(code)}
+                            aria-label={`${t("common.remove")} ${label}`}
+                            className="rounded p-0.5 text-[#E78A4E]/80 hover:text-[#EAE0CC] hover:bg-[#E78A4E]/20 transition-colors cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Searchable multi-select dropdown for all 67 subtitle languages */}
+                <div ref={subLangDropdownRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubLangDropdownOpen((open) => !open);
+                      setSubLangSearch("");
+                    }}
+                    className="w-full flex items-center justify-between gap-2 rounded-lg border border-[#D4BE98]/18 bg-[#161619] hover:border-[#E78A4E]/45 px-3 py-2 text-xs text-[#EAE0CC] transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2 text-[#D4BE98] truncate">
+                      <Globe className="h-3.5 w-3.5 text-[#E78A4E] shrink-0" />
+                      <span>
+                        {t("settings.languages")} ({SUBTITLE_LANGS.length})
+                      </span>
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-[#99896E] shrink-0 transition-transform duration-150 ${
+                        subLangDropdownOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+
+                  {subLangDropdownOpen && (
+                    <div className="mt-1.5 rounded-xl border border-[#D4BE98]/20 bg-[#161619] shadow-xl overflow-hidden">
+                      <div className="p-2 border-b border-[#D4BE98]/10">
+                        <div className="relative">
+                          <Search className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#99896E]" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={subLangSearch}
+                            onChange={(e) => setSubLangSearch(e.target.value)}
+                            placeholder={t("common.search") + "..."}
+                            className="w-full rounded-lg border border-[#D4BE98]/14 bg-[#1E1E22] ps-8 pe-3 py-1.5 text-xs text-[#EAE0CC] placeholder:text-[#766A56] focus:border-[#E78A4E] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto p-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        {filteredSubLangs.map((sl) => {
+                          const active = (draft.subtitle_languages ?? []).includes(sl.code);
+                          return (
+                            <button
+                              key={sl.code}
+                              type="button"
+                              onClick={() => toggleSubtitleLanguage(sl.code)}
+                              className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer text-start ${
+                                active
+                                  ? "bg-[#E78A4E]/15 text-[#E78A4E] font-medium"
+                                  : "text-[#EAE0CC] hover:bg-[#D4BE98]/[0.08]"
+                              }`}
+                            >
+                              <span className="truncate">
+                                {sl.localized}
+                                {sl.localized.toLowerCase() !== sl.label.toLowerCase() && (
+                                  <span className="ms-1.5 text-[10px] text-[#99896E]">
+                                    ({sl.label})
+                                  </span>
+                                )}
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 shrink-0">
+                                <span
+                                  dir="ltr"
+                                  className="text-[10px] font-mono uppercase text-[#766A56]"
+                                >
+                                  {sl.code}
+                                </span>
+                                {active && <Check className="h-3.5 w-3.5 text-[#E78A4E]" />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                        {filteredSubLangs.length === 0 && (
+                          <div className="col-span-full py-4 text-center text-xs text-[#766A56]">
+                            —
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </section>
 

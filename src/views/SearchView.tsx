@@ -32,6 +32,7 @@ import {
   COUNT_RESULTS,
   formatPlural,
   translateCategory,
+  translateSearchLang,
   useI18n,
   type TranslationKey,
 } from "../lib/i18n";
@@ -155,25 +156,62 @@ const CATEGORIES: { id: SearchCategory; labelKey: TranslationKey }[] = [
   { id: "books", labelKey: "search.cat.books" },
 ];
 
-const LANGUAGE_CODES: { code: string; labelKey: TranslationKey }[] = [
-  { code: "ALL", labelKey: "search.lang.ALL" },
-  { code: "ARA", labelKey: "search.lang.ARA" },
-  { code: "ENG", labelKey: "search.lang.ENG" },
-  { code: "MULTI", labelKey: "search.lang.MULTI" },
-  { code: "DUAL", labelKey: "search.lang.DUAL" },
-  { code: "JPN", labelKey: "search.lang.JPN" },
-  { code: "FRE", labelKey: "search.lang.FRE" },
-  { code: "SPA", labelKey: "search.lang.SPA" },
-  { code: "GER", labelKey: "search.lang.GER" },
-  { code: "RUS", labelKey: "search.lang.RUS" },
-  { code: "ITA", labelKey: "search.lang.ITA" },
-  { code: "POR", labelKey: "search.lang.POR" },
-  { code: "KOR", labelKey: "search.lang.KOR" },
-  { code: "TUR", labelKey: "search.lang.TUR" },
-  { code: "ROM", labelKey: "search.lang.ROM" },
-  { code: "HIN", labelKey: "search.lang.HIN" },
-  { code: "CHI", labelKey: "search.lang.CHI" },
+const LANGUAGE_CODES: {
+  code: string;
+  labelKey?: TranslationKey;
+  iso1?: string;
+  fallback: string;
+  searchWord: string;
+}[] = [
+  { code: "ALL", labelKey: "search.lang.ALL", fallback: "All Languages", searchWord: "" },
+  { code: "ARA", labelKey: "search.lang.ARA", iso1: "ar", fallback: "Arabic", searchWord: "arabic" },
+  { code: "ENG", labelKey: "search.lang.ENG", iso1: "en", fallback: "English", searchWord: "english" },
+  { code: "MULTI", labelKey: "search.lang.MULTI", fallback: "Multi / MSubs", searchWord: "multi" },
+  { code: "DUAL", labelKey: "search.lang.DUAL", fallback: "Dual Audio", searchWord: "dual audio" },
+  { code: "JPN", labelKey: "search.lang.JPN", iso1: "ja", fallback: "Japanese", searchWord: "japanese" },
+  { code: "FRE", labelKey: "search.lang.FRE", iso1: "fr", fallback: "French", searchWord: "french" },
+  { code: "SPA", labelKey: "search.lang.SPA", iso1: "es", fallback: "Spanish", searchWord: "spanish" },
+  { code: "GER", labelKey: "search.lang.GER", iso1: "de", fallback: "German", searchWord: "german" },
+  { code: "RUS", labelKey: "search.lang.RUS", iso1: "ru", fallback: "Russian", searchWord: "russian" },
+  { code: "ITA", labelKey: "search.lang.ITA", iso1: "it", fallback: "Italian", searchWord: "italian" },
+  { code: "POR", labelKey: "search.lang.POR", iso1: "pt", fallback: "Portuguese", searchWord: "portuguese" },
+  { code: "KOR", labelKey: "search.lang.KOR", iso1: "ko", fallback: "Korean", searchWord: "korean" },
+  { code: "TUR", labelKey: "search.lang.TUR", iso1: "tr", fallback: "Turkish", searchWord: "turkish" },
+  { code: "ROM", labelKey: "search.lang.ROM", iso1: "ro", fallback: "Romanian", searchWord: "romanian" },
+  { code: "HIN", labelKey: "search.lang.HIN", iso1: "hi", fallback: "Hindi", searchWord: "hindi" },
+  { code: "TAM", iso1: "ta", fallback: "Tamil", searchWord: "tamil" },
+  { code: "TEL", iso1: "te", fallback: "Telugu", searchWord: "telugu" },
+  { code: "MAL", iso1: "ml", fallback: "Malayalam", searchWord: "malayalam" },
+  { code: "KAN", iso1: "kn", fallback: "Kannada", searchWord: "kannada" },
+  { code: "BEN", iso1: "bn", fallback: "Bengali", searchWord: "bengali" },
+  { code: "PUN", iso1: "pa", fallback: "Punjabi", searchWord: "punjabi" },
+  { code: "MAR", iso1: "mr", fallback: "Marathi", searchWord: "marathi" },
+  { code: "URD", iso1: "ur", fallback: "Urdu", searchWord: "urdu" },
+  { code: "CHI", labelKey: "search.lang.CHI", iso1: "zh", fallback: "Chinese", searchWord: "chinese" },
+  { code: "POL", iso1: "pl", fallback: "Polish", searchWord: "polish" },
+  { code: "DUT", iso1: "nl", fallback: "Dutch", searchWord: "dutch" },
+  { code: "UKR", iso1: "uk", fallback: "Ukrainian", searchWord: "ukrainian" },
+  { code: "PER", iso1: "fa", fallback: "Persian", searchWord: "persian" },
+  { code: "VIE", iso1: "vi", fallback: "Vietnamese", searchWord: "vietnamese" },
+  { code: "THA", iso1: "th", fallback: "Thai", searchWord: "thai" },
+  { code: "IND", iso1: "id", fallback: "Indonesian", searchWord: "indonesian" },
+  { code: "MAY", iso1: "ms", fallback: "Malay", searchWord: "malay" },
+  { code: "GRE", iso1: "el", fallback: "Greek", searchWord: "greek" },
+  { code: "CZE", iso1: "cs", fallback: "Czech", searchWord: "czech" },
+  { code: "SWE", iso1: "sv", fallback: "Swedish", searchWord: "swedish" },
+  { code: "NOR", iso1: "no", fallback: "Norwegian", searchWord: "norwegian" },
+  { code: "DAN", iso1: "da", fallback: "Danish", searchWord: "danish" },
+  { code: "FIN", iso1: "fi", fallback: "Finnish", searchWord: "finnish" },
+  { code: "HEB", iso1: "he", fallback: "Hebrew", searchWord: "hebrew" },
+  { code: "HUN", iso1: "hu", fallback: "Hungarian", searchWord: "hungarian" },
+  { code: "BUL", iso1: "bg", fallback: "Bulgarian", searchWord: "bulgarian" },
+  { code: "HRV", iso1: "hr", fallback: "Croatian", searchWord: "croatian" },
+  { code: "SRP", iso1: "sr", fallback: "Serbian", searchWord: "serbian" },
 ];
+
+function getSearchLangWord(code: string): string {
+  return LANGUAGE_CODES.find((l) => l.code === code)?.searchWord || code.toLowerCase();
+}
 
 function languageBadgeClass(code: string): string {
   switch (code) {
@@ -1278,7 +1316,9 @@ export const SearchView = memo(function SearchView({
                       value={opt.code}
                       className="bg-[#111622] text-slate-100"
                     >
-                      {t(opt.labelKey)}
+                      {opt.labelKey
+                        ? t(opt.labelKey)
+                        : translateSearchLang(lang, opt.code, opt.iso1, opt.fallback)}
                       {response && count !== null ? ` (${count})` : ""}
                     </option>
                   );
@@ -1657,10 +1697,7 @@ export const SearchView = memo(function SearchView({
                 <>
                   <button
                     onClick={() => {
-                      const langWord =
-                        languageFilter === "ARA"
-                          ? "arabic"
-                          : languageFilter.toLowerCase();
+                      const langWord = getSearchLangWord(languageFilter);
                       const nextQ = `${query.trim()} ${langWord}`.trim();
                       setQuery(nextQ);
                       runSearch(nextQ);
@@ -1668,12 +1705,7 @@ export const SearchView = memo(function SearchView({
                     className="rounded-lg border border-amber-500/35 bg-amber-500/15 px-3 py-1.5 text-amber-200 hover:bg-amber-500/25 cursor-pointer"
                   >
                     {t("search.searchWithLang", {
-                      word:
-                        languageFilter === "ARA"
-                          ? "arabic"
-                          : languageFilter === "ROM"
-                          ? "romanian"
-                          : languageFilter.toLowerCase(),
+                      word: getSearchLangWord(languageFilter),
                     })}
                   </button>
                   <button

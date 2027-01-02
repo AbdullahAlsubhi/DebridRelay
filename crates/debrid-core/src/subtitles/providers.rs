@@ -46,14 +46,98 @@ pub const SUPPORTED_LANGUAGES: &[LangSpec] = &[
     LangSpec { iso1: "nl", iso2: "dut", subdl: "NL", subf2m: "dutch", yify: "Dutch", display: "Dutch" },
     LangSpec { iso1: "pl", iso2: "pol", subdl: "PL", subf2m: "polish", yify: "Polish", display: "Polish" },
     LangSpec { iso1: "ro", iso2: "rum", subdl: "RO", subf2m: "romanian", yify: "Romanian", display: "Romanian" },
+    // South Asian languages (Tamil, Telugu, Malayalam, Kannada, Bengali, Punjabi, Urdu, Marathi, Gujarati, Sinhala, Nepali)
+    LangSpec { iso1: "ta", iso2: "tam", subdl: "TA", subf2m: "tamil", yify: "Tamil", display: "Tamil" },
+    LangSpec { iso1: "te", iso2: "tel", subdl: "TE", subf2m: "telugu", yify: "Telugu", display: "Telugu" },
+    LangSpec { iso1: "ml", iso2: "mal", subdl: "ML", subf2m: "malayalam", yify: "Malayalam", display: "Malayalam" },
+    LangSpec { iso1: "kn", iso2: "kan", subdl: "KN", subf2m: "kannada", yify: "Kannada", display: "Kannada" },
+    LangSpec { iso1: "bn", iso2: "ben", subdl: "BN", subf2m: "bengali", yify: "Bengali", display: "Bengali" },
+    LangSpec { iso1: "pa", iso2: "pan", subdl: "PA", subf2m: "punjabi", yify: "Punjabi", display: "Punjabi" },
+    LangSpec { iso1: "ur", iso2: "urd", subdl: "UR", subf2m: "urdu", yify: "Urdu", display: "Urdu" },
+    LangSpec { iso1: "mr", iso2: "mar", subdl: "MR", subf2m: "marathi", yify: "Marathi", display: "Marathi" },
+    LangSpec { iso1: "gu", iso2: "guj", subdl: "GU", subf2m: "gujarati", yify: "Gujarati", display: "Gujarati" },
+    LangSpec { iso1: "si", iso2: "sin", subdl: "SI", subf2m: "sinhala", yify: "Sinhala", display: "Sinhala" },
+    LangSpec { iso1: "ne", iso2: "nep", subdl: "NE", subf2m: "nepali", yify: "Nepali", display: "Nepali" },
+    // Southeast & East Asian languages
+    LangSpec { iso1: "vi", iso2: "vie", subdl: "VI", subf2m: "vietnamese", yify: "Vietnamese", display: "Vietnamese" },
+    LangSpec { iso1: "th", iso2: "tha", subdl: "TH", subf2m: "thai", yify: "Thai", display: "Thai" },
+    LangSpec { iso1: "id", iso2: "ind", subdl: "ID", subf2m: "indonesian", yify: "Indonesian", display: "Indonesian" },
+    LangSpec { iso1: "ms", iso2: "may", subdl: "MS", subf2m: "malay", yify: "Malay", display: "Malay" },
+    LangSpec { iso1: "tl", iso2: "tgl", subdl: "TL", subf2m: "tagalog", yify: "Tagalog", display: "Tagalog" },
+    LangSpec { iso1: "my", iso2: "bur", subdl: "MY", subf2m: "burmese", yify: "Burmese", display: "Burmese" },
+    LangSpec { iso1: "km", iso2: "khm", subdl: "KM", subf2m: "khmer", yify: "Khmer", display: "Khmer" },
+    // European, Middle Eastern & African languages
+    LangSpec { iso1: "el", iso2: "gre", subdl: "EL", subf2m: "greek", yify: "Greek", display: "Greek" },
+    LangSpec { iso1: "cs", iso2: "cze", subdl: "CS", subf2m: "czech", yify: "Czech", display: "Czech" },
+    LangSpec { iso1: "sk", iso2: "slo", subdl: "SK", subf2m: "slovak", yify: "Slovak", display: "Slovak" },
+    LangSpec { iso1: "hu", iso2: "hun", subdl: "HU", subf2m: "hungarian", yify: "Hungarian", display: "Hungarian" },
+    LangSpec { iso1: "bg", iso2: "bul", subdl: "BG", subf2m: "bulgarian", yify: "Bulgarian", display: "Bulgarian" },
+    LangSpec { iso1: "hr", iso2: "hrv", subdl: "HR", subf2m: "croatian", yify: "Croatian", display: "Croatian" },
+    LangSpec { iso1: "sr", iso2: "scc", subdl: "SR", subf2m: "serbian", yify: "Serbian", display: "Serbian" },
+    LangSpec { iso1: "sl", iso2: "slv", subdl: "SL", subf2m: "slovenian", yify: "Slovenian", display: "Slovenian" },
+    LangSpec { iso1: "bs", iso2: "bos", subdl: "BS", subf2m: "bosnian", yify: "Bosnian", display: "Bosnian" },
+    LangSpec { iso1: "uk", iso2: "ukr", subdl: "UK", subf2m: "ukrainian", yify: "Ukrainian", display: "Ukrainian" },
+    LangSpec { iso1: "be", iso2: "bel", subdl: "BE", subf2m: "belarusian", yify: "Belarusian", display: "Belarusian" },
+    LangSpec { iso1: "sv", iso2: "swe", subdl: "SV", subf2m: "swedish", yify: "Swedish", display: "Swedish" },
+    LangSpec { iso1: "no", iso2: "nor", subdl: "NO", subf2m: "norwegian", yify: "Norwegian", display: "Norwegian" },
+    LangSpec { iso1: "da", iso2: "dan", subdl: "DA", subf2m: "danish", yify: "Danish", display: "Danish" },
+    LangSpec { iso1: "fi", iso2: "fin", subdl: "FI", subf2m: "finnish", yify: "Finnish", display: "Finnish" },
+    LangSpec { iso1: "is", iso2: "ice", subdl: "IS", subf2m: "icelandic", yify: "Icelandic", display: "Icelandic" },
+    LangSpec { iso1: "he", iso2: "heb", subdl: "HE", subf2m: "hebrew", yify: "Hebrew", display: "Hebrew" },
+    LangSpec { iso1: "et", iso2: "est", subdl: "ET", subf2m: "estonian", yify: "Estonian", display: "Estonian" },
+    LangSpec { iso1: "lv", iso2: "lav", subdl: "LV", subf2m: "latvian", yify: "Latvian", display: "Latvian" },
+    LangSpec { iso1: "lt", iso2: "lit", subdl: "LT", subf2m: "lithuanian", yify: "Lithuanian", display: "Lithuanian" },
+    LangSpec { iso1: "sq", iso2: "alb", subdl: "SQ", subf2m: "albanian", yify: "Albanian", display: "Albanian" },
+    LangSpec { iso1: "mk", iso2: "mac", subdl: "MK", subf2m: "macedonian", yify: "Macedonian", display: "Macedonian" },
+    LangSpec { iso1: "ka", iso2: "geo", subdl: "KA", subf2m: "georgian", yify: "Georgian", display: "Georgian" },
+    LangSpec { iso1: "hy", iso2: "arm", subdl: "HY", subf2m: "armenian", yify: "Armenian", display: "Armenian" },
+    LangSpec { iso1: "az", iso2: "aze", subdl: "AZ", subf2m: "azerbaijani", yify: "Azerbaijani", display: "Azerbaijani" },
+    LangSpec { iso1: "kk", iso2: "kaz", subdl: "KK", subf2m: "kazakh", yify: "Kazakh", display: "Kazakh" },
+    LangSpec { iso1: "ca", iso2: "cat", subdl: "CA", subf2m: "catalan", yify: "Catalan", display: "Catalan" },
+    LangSpec { iso1: "eu", iso2: "baq", subdl: "EU", subf2m: "basque", yify: "Basque", display: "Basque" },
+    LangSpec { iso1: "gl", iso2: "glg", subdl: "GL", subf2m: "galician", yify: "Galician", display: "Galician" },
+    LangSpec { iso1: "af", iso2: "afr", subdl: "AF", subf2m: "afrikaans", yify: "Afrikaans", display: "Afrikaans" },
+    LangSpec { iso1: "ku", iso2: "kur", subdl: "KU", subf2m: "kurdish", yify: "Kurdish", display: "Kurdish" },
+    LangSpec { iso1: "sw", iso2: "swa", subdl: "SW", subf2m: "swahili", yify: "Swahili", display: "Swahili" },
 ];
+
+fn normalize_iso_alias(lower: &str) -> &str {
+    match lower {
+        "ron" => "rum",
+        "fra" => "fre",
+        "deu" => "ger",
+        "nld" => "dut",
+        "fas" => "per",
+        "zho" => "chi",
+        "ell" => "gre",
+        "ces" => "cze",
+        "slk" => "slo",
+        "srp" => "scc",
+        "msa" => "may",
+        "isl" => "ice",
+        "sqi" => "alb",
+        "mkd" => "mac",
+        "kat" => "geo",
+        "hye" => "arm",
+        "mya" => "bur",
+        "eus" => "baq",
+        "nob" | "nno" => "nor",
+        "fil" => "tgl",
+        "pob" => "por",
+        "pb" | "pt-br" => "pt",
+        _ => lower,
+    }
+}
 
 pub fn lookup_lang(code: &str) -> Option<&'static LangSpec> {
     let lower = code.trim().to_lowercase();
-    let normalized = if lower == "ron" { "rum" } else { lower.as_str() };
-    SUPPORTED_LANGUAGES
-        .iter()
-        .find(|l| l.iso1 == normalized || l.iso2 == normalized || l.subf2m == normalized)
+    let normalized = normalize_iso_alias(lower.as_str());
+    SUPPORTED_LANGUAGES.iter().find(|l| {
+        l.iso1 == normalized
+            || l.iso2 == normalized
+            || l.subf2m == normalized
+            || l.display.eq_ignore_ascii_case(normalized)
+    })
 }
 
 pub fn score_release_match(release_name: &str, media: &ParsedMedia, hash_matched: bool) -> i32 {
@@ -132,7 +216,7 @@ pub async fn search_opensubtitles_v3(
         }
 
         let lang_code = sub.lang.to_lowercase();
-        let norm_code = if lang_code == "ron" { "rum" } else { lang_code.as_str() };
+        let norm_code = normalize_iso_alias(lang_code.as_str());
         let Some(spec) = languages
             .iter()
             .copied()
@@ -663,14 +747,23 @@ pub fn decode_subtitle_bytes(bytes: &[u8], language: &str) -> String {
     if let Ok(utf8) = std::str::from_utf8(bytes) {
         return utf8.to_string();
     }
-    // 4. Language-specific legacy codepage fallback (critical for Arabic CP1256!)
+    // 4. Language-specific legacy codepage fallback (critical for non-UTF-8 SRTs!)
     let enc = match language.to_lowercase().as_str() {
-        "ar" | "ara" | "fa" | "per" => encoding_rs::WINDOWS_1256,
-        "ru" | "rus" => encoding_rs::WINDOWS_1251,
-        "tr" | "tur" => encoding_rs::WINDOWS_1254,
-        "pl" | "pol" | "ro" | "rum" | "ron" => encoding_rs::WINDOWS_1250,
+        "ar" | "ara" | "fa" | "per" | "fas" | "ur" | "urd" => encoding_rs::WINDOWS_1256,
+        "ru" | "rus" | "uk" | "ukr" | "bg" | "bul" | "sr" | "scc" | "srp" | "mk" | "mac"
+        | "mkd" | "be" | "bel" | "kk" | "kaz" => encoding_rs::WINDOWS_1251,
+        "tr" | "tur" | "az" | "aze" => encoding_rs::WINDOWS_1254,
+        "pl" | "pol" | "ro" | "rum" | "ron" | "cs" | "cze" | "ces" | "sk" | "slo" | "slk"
+        | "hu" | "hun" | "hr" | "hrv" | "sl" | "slv" | "bs" | "bos" | "sq" | "alb" | "sqi" => {
+            encoding_rs::WINDOWS_1250
+        }
+        "el" | "gre" | "ell" => encoding_rs::WINDOWS_1253,
+        "he" | "heb" => encoding_rs::WINDOWS_1255,
+        "et" | "est" | "lv" | "lav" | "lt" | "lit" => encoding_rs::WINDOWS_1257,
+        "vi" | "vie" => encoding_rs::WINDOWS_1258,
+        "th" | "tha" => encoding_rs::WINDOWS_874,
         "ja" | "jpn" => encoding_rs::SHIFT_JIS,
-        "zh" | "chi" => encoding_rs::GBK,
+        "zh" | "chi" | "zho" => encoding_rs::GBK,
         "ko" | "kor" => encoding_rs::EUC_KR,
         _ => encoding_rs::WINDOWS_1252,
     };

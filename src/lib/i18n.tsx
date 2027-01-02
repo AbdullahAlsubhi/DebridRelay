@@ -218,10 +218,43 @@ export function translateCategory(lang: AppLanguage, raw: string): string {
   }
 }
 
+const langDisplayNamesCache = new Map<string, Intl.DisplayNames | null>();
+
+function getLocalizedLangName(uiLang: AppLanguage, iso1: string): string | null {
+  try {
+    if (!langDisplayNamesCache.has(uiLang)) {
+      const DN = (Intl as unknown as { DisplayNames?: typeof Intl.DisplayNames }).DisplayNames;
+      langDisplayNamesCache.set(
+        uiLang,
+        typeof DN === "function" ? new DN([uiLang], { type: "language" }) : null
+      );
+    }
+    const dn = langDisplayNamesCache.get(uiLang);
+    if (!dn) return null;
+    const raw = dn.of(iso1);
+    if (!raw || raw.toLowerCase() === iso1.toLowerCase()) return null;
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  } catch {
+    return null;
+  }
+}
+
 export function translateSubLang(lang: AppLanguage, code: string, fallback: string): string {
   const key = `sublang.${code}` as TranslationKey;
   if (key in EN) return translate(lang, key);
-  return fallback;
+  return getLocalizedLangName(lang, code) ?? fallback;
+}
+
+export function translateSearchLang(
+  lang: AppLanguage,
+  code: string,
+  iso1: string | undefined,
+  fallback: string
+): string {
+  const key = `search.lang.${code}` as TranslationKey;
+  if (key in EN) return translate(lang, key);
+  const localized = iso1 ? getLocalizedLangName(lang, iso1) : null;
+  return `${localized ?? fallback} (${code})`;
 }
 
 export const COUNT_FILES: PluralForms = {

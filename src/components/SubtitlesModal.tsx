@@ -221,12 +221,15 @@ export function SubtitlesModal({ target, onClose, onNotify }: SubtitlesModalProp
                 <Wand2 className="h-3.5 w-3.5" />
               )}
               <span>{t("subs.autoSyncExisting")}</span>
+              <span className="rounded border border-amber-400/40 bg-amber-400/15 px-1 py-0 text-[9px] font-semibold uppercase tracking-wide text-amber-300">
+                Beta
+              </span>
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
-              {t("subs.autoSyncReady")}
+            <span className="rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+              AutoSync · Beta
             </span>
             <button
               onClick={() => api.revealInFolder(target.videoPath)}

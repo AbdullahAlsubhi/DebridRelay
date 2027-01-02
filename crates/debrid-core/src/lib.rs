@@ -3049,6 +3049,44 @@ mod tests {
             crate::subtitles::providers::decode_subtitle_bytes(cp1250_bytes, "ro"),
             "Română"
         );
+
+        // Tamil + South Asian + global audio/subtitle language detection with zero false positives
+        let l_tam = detect_languages("Vikram.2022.1080p.WEB-DL.Tamil.DDP5.1-GRP");
+        assert!(l_tam.contains(&"TAM".to_string()));
+        let l_tam2 = detect_languages("Leo.2023.1080p.TAM.ENG.Dual.Audio");
+        assert!(l_tam2.contains(&"TAM".to_string()));
+        assert!(l_tam2.contains(&"ENG".to_string()));
+        let l_south = detect_languages("RRR.2022.Telugu.Malayalam.Kannada.1080p");
+        assert!(l_south.contains(&"TEL".to_string()));
+        assert!(l_south.contains(&"MAL".to_string()));
+        assert!(l_south.contains(&"KAN".to_string()));
+        // Must NOT falsely match substrings inside ordinary words
+        let l_clean = detect_languages("Timestamp.Normal.People.Wakanda.March.2024.1080p");
+        assert!(!l_clean.contains(&"TAM".to_string()));
+        assert!(!l_clean.contains(&"MAL".to_string()));
+        assert!(!l_clean.contains(&"KAN".to_string()));
+        assert!(!l_clean.contains(&"MAR".to_string()));
+
+        // Expanded subtitle language specs (Tamil, ISO-T aliases, UTF-8 Tamil & CP1253 Greek)
+        let ta_spec = crate::subtitles::providers::lookup_lang("ta").expect("ta spec");
+        assert_eq!(ta_spec.iso2, "tam");
+        assert_eq!(ta_spec.subdl, "TA");
+        assert_eq!(
+            crate::subtitles::providers::lookup_lang("tamil").map(|s| s.iso1),
+            Some("ta")
+        );
+        assert_eq!(
+            crate::subtitles::providers::lookup_lang("ell").map(|s| s.iso1),
+            Some("el")
+        );
+        assert_eq!(
+            crate::subtitles::providers::lookup_lang("ces").map(|s| s.iso1),
+            Some("cs")
+        );
+        assert_eq!(
+            crate::subtitles::providers::decode_subtitle_bytes("தமிழ்".as_bytes(), "ta"),
+            "தமிழ்"
+        );
     }
 
     #[test]

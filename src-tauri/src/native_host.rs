@@ -63,6 +63,9 @@ pub fn resolve_host_dir(extension_dir: Option<&Path>) -> PathBuf {
     }
     #[cfg(target_os = "windows")]
     {
+        if let Some(portable_dir) = debrid_core::windows_portable_data_dir() {
+            return portable_dir;
+        }
         if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
             let trimmed = local_app.trim();
             if !trimmed.is_empty() {
@@ -471,13 +474,13 @@ fn dispatch_native_request(msg: &Value) -> Value {
             "POST",
             "/api/v1/download",
             Some(msg.get("payload").cloned().unwrap_or_else(|| msg.clone())),
-            Duration::from_secs(5),
+            Duration::from_secs(12),
         ),
         "batch_download" => (
             "POST",
             "/api/v1/downloads/batch",
             Some(msg.get("payload").cloned().unwrap_or_else(|| msg.clone())),
-            Duration::from_secs(8),
+            Duration::from_secs(25),
         ),
         "download_action" => (
             "POST",
