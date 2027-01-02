@@ -337,9 +337,10 @@ jobs:
           sed 's/^          //' <<EOF > "$NOTES_FILE"
           ## What's New in ${TAG}
 
-          - **Windows Portable ZIP (\`*_x64-portable.zip\`):** Official zero-install portable archive for Windows — includes \`debridrelay.exe\` + \`portable.txt\` so all settings, database, plugins, logs, and WebView data stay self-contained in \`./data/\` right next to the app (with 1-click portable in-place updates too!).
-          - **Browser Extension File-Hoster Unlocking:** Right-clicking or batch-sending file hoster links (Rapidgator, 1fichier, Mega, Nitroflare, Katfile, DDownload, MediaFire, Gofile, Pixeldrain, and 45+ more) from the Firefox/Chrome extension now automatically unlocks them through your connected Debrid account (**AllDebrid, Real-Debrid, Premiumize, TorBox**) instead of downloading the hoster webpage — works immediately with the existing \`v2.0.2\` extension!
-          - **Includes Everything from \`v0.14.9\`:** Full Romanian (\`Română\`) UI, subtitles & search support (9 built-in languages), macOS Universal \`.dmg\`, Download Scheduler, and Browser Extension \`v2.0.2\`.
+          - **Portable Windows Browser Extension Support:** Fixed an issue where Chrome, Brave, Edge, and Firefox extensions could not connect to the Windows Portable ZIP build — the browser connector now reads credentials from the portable \`./data/\` folder automatically. Also added Microsoft Edge Add-ons support to the native messaging host.
+          - **Expanded Subtitle & Search Languages (Including Tamil):** Added Tamil (\`ta\` / \`TAM\`) and dozens of additional languages for both subtitle fetching — now in a searchable dropdown under **Settings → Subtitles** — and Search audio/subtitle filtering.
+          - **AutoSync Marked as Beta:** Added a \`Beta\` badge to Audio AutoSync in Settings and the Subtitles inspector.
+          - **Scoop & Self-Hosted F-Droid Repo:** Added a Windows Scoop manifest (\`scoop bucket add debridrelay https://github.com/AbdullahAlsubhi/DebridRelay\`) and an official self-hosted F-Droid repository for Android updates ([F-Droid Setup & QR](https://abdullahalsubhi.github.io/DebridRelay/fdroid/)).
 
           ---
 
