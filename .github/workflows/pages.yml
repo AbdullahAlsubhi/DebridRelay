@@ -1,0 +1,118 @@
+name: Deploy Website & F-Droid Repo
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docs/**"
+      - "fastlane/**"
+      - ".github/workflows/pages.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install F-Droid server tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            openjdk-17-jdk-headless \
+            apksigner \
+            aapt \
+            python3-pip \
+            python3-venv
+          python3 -m venv "$RUNNER_TEMP/fdroid-venv"
+          "$RUNNER_TEMP/fdroid-venv/bin/pip" install --quiet --upgrade pip fdroidserver
+
+      - name: Build signed self-hosted F-Droid repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
+          FDROID_KEYSTORE_PASS: ${{ secrets.FDROID_KEYSTORE_PASS }}
+          FDROID_KEY_ALIAS: ${{ secrets.FDROID_KEY_ALIAS }}
+          FDROID_KEY_PASS: ${{ secrets.FDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          SITE_DIR="$RUNNER_TEMP/site"
+          rm -rf "$SITE_DIR"
+          cp -a docs "$SITE_DIR"
+
+          if [ -z "${FDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::FDROID_KEYSTORE_BASE64 is not configured; deploying website without F-Droid repo index."
+            exit 0
+          fi
+
+          WORK="$RUNNER_TEMP/fdroid-work"
+          rm -rf "$WORK"
+          mkdir -p "$WORK/repo" "$WORK/metadata/app.debridrelay.desktop"
+
+          # Decode persistent F-Droid repository signing keystore
+          KS_PATH="$RUNNER_TEMP/fdroid-repo.jks"
+          echo "$FDROID_KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+          chmod 600 "$KS_PATH"
+
+          # Download latest signed Android APK from GitHub Releases
+          RELEASE_TAG=$(gh release list --repo "${{ github.repository }}" --exclude-drafts --exclude-pre-releases --limit 10 --json tagName -q '.[0].tagName')
+          echo "Packaging Android APK from release: $RELEASE_TAG"
+          gh release download "$RELEASE_TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern 'DebridRelay_*_android_arm64-v8a.apk' \
+            --dir "$WORK/repo"
+
+          ls -lh "$WORK/repo"/*.apk
+
+          # Copy Fastlane metadata (localized descriptions, icon, featureGraphic)
+          cp -a fastlane/metadata/android/* "$WORK/metadata/app.debridrelay.desktop/"
+          cp docs/images/logo.png "$WORK/fdroid-icon.png"
+
+          python3 scripts/build-fdroid-config.py --work-dir "$WORK" --keystore "$KS_PATH"
+
+          (
+            cd "$WORK"
+            "$RUNNER_TEMP/fdroid-venv/bin/fdroid" update --pretty
+          )
+
+          # Verify generated signed index files
+          test -f "$WORK/repo/index-v2.json"
+          test -f "$WORK/repo/entry.jar"
+          test -f "$WORK/repo/index-v1.jar"
+          grep -q "app.debridrelay.desktop" "$WORK/repo/index-v2.json"
+
+          # Stage repo into GitHub Pages site at /fdroid/repo/
+          mkdir -p "$SITE_DIR/fdroid"
+          rm -rf "$SITE_DIR/fdroid/repo"
+          cp -a "$WORK/repo" "$SITE_DIR/fdroid/repo"
+          rm -f "$KS_PATH"
+          ls -lh "$SITE_DIR/fdroid/repo"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

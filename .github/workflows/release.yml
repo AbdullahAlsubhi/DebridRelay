@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   build-desktop:
@@ -372,3 +374,90 @@ jobs:
           else
             gh release create "$TAG" release-assets/* --repo "${{ github.repository }}" --title "DebridRelay $TAG" --notes-file "$NOTES_FILE" --latest
           fi
+
+  update-packages:
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN || secrets.TAP_GITHUB_TOKEN }}
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download SHA256SUMS.txt & update Scoop, Homebrew, and AUR manifests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          gh release download "$TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "SHA256SUMS.txt" \
+            --dir "$RUNNER_TEMP" \
+            --clobber
+          python3 scripts/update-packaging.py \
+            --version "$VERSION" \
+            --checksums "$RUNNER_TEMP/SHA256SUMS.txt"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bucket/debridrelay.json packaging/homebrew/debridrelay.rb packaging/aur/PKGBUILD packaging/aur/.SRCINFO
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(packaging): update Scoop, Homebrew & AUR manifests for v${VERSION} [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          else
+            echo "Packaging manifests are already up to date for v${VERSION}."
+          fi
+
+      - name: Sync Homebrew Cask to AbdullahAlsubhi/homebrew-tap
+        if: env.TAP_TOKEN != ''
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          TAP_DIR="$RUNNER_TEMP/homebrew-tap"
+          rm -rf "$TAP_DIR"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/AbdullahAlsubhi/homebrew-tap.git" "$TAP_DIR"
+          mkdir -p "$TAP_DIR/Casks"
+          cp packaging/homebrew/debridrelay.rb "$TAP_DIR/Casks/debridrelay.rb"
+          cd "$TAP_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/debridrelay.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "debridrelay ${VERSION}"
+            git push origin HEAD
+          else
+            echo "homebrew-tap Casks/debridrelay.rb already at v${VERSION}."
+          fi
+
+      - name: Notice if Homebrew tap token is not configured
+        if: env.TAP_TOKEN == ''
+        run: echo "::notice::HOMEBREW_TAP_TOKEN / TAP_GITHUB_TOKEN secret not set — packaging/homebrew/debridrelay.rb was updated in this repo, but AbdullahAlsubhi/homebrew-tap was skipped."
+
+      - name: Submit WinGet update PR via winget-releaser
+        if: env.WINGET_TOKEN != ''
+        uses: vedantmgoyal9/winget-releaser@main
+        with:
+          identifier: AbdullahAlsubhi.DebridRelay
+          installers-regex: '_x64-setup\.exe$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+      - name: Notice if WinGet token is not configured
+        if: env.WINGET_TOKEN == ''
+        run: echo "::notice::WINGET_TOKEN secret not set — skipping automatic WinGet PR (enable once microsoft/winget-pkgs#524395 merges)."
+
+  deploy-fdroid-pages:
+    needs: [publish-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/pages.yml
+    secrets: inherit
