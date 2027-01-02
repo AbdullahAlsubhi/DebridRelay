@@ -671,6 +671,7 @@ export default function App() {
     let unlistenWatch: (() => void) | null = null;
     let unlistenBrowser: (() => void) | null = null;
     let unlistenBrowserConfirm: (() => void) | null = null;
+    let unlistenBrowserNotice: (() => void) | null = null;
     let unlistenPair: (() => void) | null = null;
     let unlistenNavTab: (() => void) | null = null;
     let unlistenBrowserConn: (() => void) | null = null;
@@ -770,6 +771,7 @@ export default function App() {
             saveDir: choice.dir,
             fetchSubtitles: choice.fetchSubtitles ?? null,
             headers: evt.headers ?? null,
+            sourceProvider: evt.source_provider ?? null,
           });
           notify("info", translate(getActiveLanguage(), "toast.browserCaptured"), task.name);
           navigateTab("downloads");
@@ -779,6 +781,17 @@ export default function App() {
       })
       .then((fn) => {
         unlistenBrowserConfirm = fn;
+      })
+      .catch(() => {});
+
+    api
+      .onBrowserNotice((evt) => {
+        const level =
+          evt.level === "error" || evt.level === "success" ? evt.level : "info";
+        notify(level, evt.title, evt.detail);
+      })
+      .then((fn) => {
+        unlistenBrowserNotice = fn;
       })
       .catch(() => {});
 
@@ -828,6 +841,7 @@ export default function App() {
       if (unlistenWatch) unlistenWatch();
       if (unlistenBrowser) unlistenBrowser();
       if (unlistenBrowserConfirm) unlistenBrowserConfirm();
+      if (unlistenBrowserNotice) unlistenBrowserNotice();
       if (unlistenPair) unlistenPair();
       if (unlistenNavTab) unlistenNavTab();
       if (unlistenBrowserConn) unlistenBrowserConn();

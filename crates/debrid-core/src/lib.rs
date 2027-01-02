@@ -44,6 +44,179 @@ pub struct QuickActionOutcome {
     pub needs_file_selection: bool,
 }
 
+#[derive(Debug, Clone)]
+pub enum ResolvedBrowserHoster {
+    DirectUrl {
+        url: String,
+        filename: Option<String>,
+        provider: DebridProviderKind,
+    },
+    QueuedInCloud {
+        item_id: String,
+        name: String,
+        provider: DebridProviderKind,
+    },
+}
+
+const KNOWN_DEBRID_HOSTER_DOMAINS: &[&str] = &[
+    "rapidgator.net",
+    "rg.to",
+    "1fichier.com",
+    "mega.nz",
+    "mega.co.nz",
+    "mediafire.com",
+    "nitroflare.com",
+    "turbobit.net",
+    "turbobit.cc",
+    "katfile.com",
+    "katfile.cloud",
+    "ddownload.com",
+    "ddownload.net",
+    "uploaded.net",
+    "ul.to",
+    "uploadgig.com",
+    "alfafile.net",
+    "filefactory.com",
+    "hitfile.net",
+    "keep2share.cc",
+    "k2s.cc",
+    "tezfiles.com",
+    "fileboom.me",
+    "fboom.me",
+    "fikper.com",
+    "mexa.sh",
+    "send.cm",
+    "send.now",
+    "pixeldrain.com",
+    "gofile.io",
+    "krakenfiles.com",
+    "buzzheavier.com",
+    "fuckingfast.co",
+    "datanodes.to",
+    "qiwi.gg",
+    "vikingfile.com",
+    "hexload.com",
+    "drop.download",
+    "uptobox.com",
+    "dailyuploads.net",
+    "userscloud.com",
+    "usersdrive.com",
+    "filer.net",
+    "filejoker.net",
+    "takefile.link",
+    "uploady.io",
+    "workupload.com",
+    "megaup.net",
+    "clicknupload.click",
+    "clicknupload.name",
+    "clicknupload.space",
+    "clicknupload.vip",
+    "easybytez.com",
+    "fastclick.to",
+    "isra.cloud",
+    "nelion.me",
+    "prefiles.com",
+    "rapidrar.com",
+    "bunkr.cr",
+    "bunkr.si",
+    "bunkr.sk",
+    "1cloudfile.com",
+    "ranoz.gg",
+    "rootz.so",
+    "filedot.to",
+    "filenext.com",
+    "daofile.com",
+    "wdupload.com",
+    "worldbytez.com",
+];
+
+const DEBRID_OWN_CDN_DOMAINS: &[&str] = &[
+    "alldebrid.com",
+    "debrid.it",
+    "real-debrid.com",
+    "rdeb.io",
+    "torbox.app",
+    "premiumize.me",
+    "energycdn.com",
+];
+
+fn host_matches_domain(host: &str, domain: &str) -> bool {
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+
+/// Returns `true` when `raw_url` points to a file-hoster landing/share link (such as Rapidgator,
+/// 1fichier, Mega, Nitroflare, Katfile, DDownload, etc.) that should be unlocked via a connected
+/// Debrid provider rather than downloaded directly as an HTML webpage.
+///
+/// Direct CDN binary download servers (e.g. `download123.mediafire.com`, `store3.gofile.io`,
+/// `pixeldrain.com/api/file/...`, `prx-1.rapidgator.net/download/...`, `a-12.1fichier.com`, or
+/// already-unlocked Debrid CDNs like `*.debrid.it`) return `false`.
+pub fn is_debrid_hoster_url(raw_url: &str) -> bool {
+    let trimmed = raw_url.trim();
+    let Ok(parsed) = reqwest::Url::parse(trimmed) else {
+        return false;
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let Some(raw_host) = parsed.host_str() else {
+        return false;
+    };
+    let host = raw_host.to_ascii_lowercase();
+    let host = host.strip_prefix("www.").unwrap_or(&host);
+    if host.is_empty() {
+        return false;
+    }
+
+    // Never re-unrestrict already-unlocked Debrid CDN links.
+    if DEBRID_OWN_CDN_DOMAINS
+        .iter()
+        .any(|d| host_matches_domain(host, d))
+    {
+        return false;
+    }
+
+    // Bare root homepages (e.g. https://rapidgator.net/) are not file links.
+    let path = parsed.path();
+    if (path.is_empty() || path == "/") && parsed.query().is_none() {
+        return false;
+    }
+
+    let path_lower = path.to_ascii_lowercase();
+
+    // Exclude already-resolved direct binary CDN URLs on known hosters.
+    if host_matches_domain(host, "mediafire.com") && host.starts_with("download") {
+        return false;
+    }
+    if host_matches_domain(host, "gofile.io")
+        && (host.starts_with("store")
+            || host.starts_with("srv-")
+            || path_lower.starts_with("/download/"))
+    {
+        return false;
+    }
+    if host_matches_domain(host, "pixeldrain.com") && path_lower.starts_with("/api/file/") {
+        return false;
+    }
+    if host_matches_domain(host, "rapidgator.net")
+        && (host.starts_with("prx-") || path_lower.starts_with("/download/"))
+    {
+        return false;
+    }
+    if host_matches_domain(host, "1fichier.com") && host != "1fichier.com" {
+        return false;
+    }
+    if (host_matches_domain(host, "mega.nz") || host_matches_domain(host, "mega.co.nz"))
+        && (host.contains("userstorage") || host.starts_with("gfs"))
+    {
+        return false;
+    }
+
+    KNOWN_DEBRID_HOSTER_DOMAINS
+        .iter()
+        .any(|d| host_matches_domain(host, d))
+}
+
 type CloudItemCacheKey = (String, String, CloudItemKind);
 
 #[derive(Clone)]
@@ -872,23 +1045,37 @@ impl AppEngine {
         let added = provider.add_web_link(&url).await?;
         let mut started_downloads = Vec::new();
 
-        // Real-Debrid & AllDebrid return unrestricted direct link right away in item_id
-        if auto_download
-            && (added.item_id.starts_with("http://") || added.item_id.starts_with("https://"))
-        {
-            let task = self
-                .downloads
-                .enqueue_with_options(
-                    added.item_id.clone(),
-                    added.name.clone(),
-                    save_dir,
-                    Some(account.provider),
-                    None,
-                    None,
-                    fetch_subtitles,
-                )
-                .await?;
-            started_downloads.push(task);
+        // Real-Debrid, AllDebrid & Premiumize return unrestricted direct link right away in item_id;
+        // TorBox returns a numeric webdownload_id which we can resolve immediately when cached.
+        if auto_download {
+            let direct_url = if added.item_id.starts_with("http://")
+                || added.item_id.starts_with("https://")
+            {
+                Some(added.item_id.clone())
+            } else if added.cached && !added.item_id.is_empty() {
+                provider
+                    .get_download_link(&added.item_id, None, CloudItemKind::WebDownload, false)
+                    .await
+                    .ok()
+                    .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+            } else {
+                None
+            };
+            if let Some(dl_url) = direct_url {
+                let task = self
+                    .downloads
+                    .enqueue_with_options(
+                        dl_url,
+                        added.name.clone(),
+                        save_dir,
+                        Some(account.provider),
+                        None,
+                        None,
+                        fetch_subtitles,
+                    )
+                    .await?;
+                started_downloads.push(task);
+            }
         }
 
         Ok(QuickActionOutcome {
@@ -896,6 +1083,49 @@ impl AppEngine {
             item: None,
             started_downloads,
             needs_file_selection: false,
+        })
+    }
+
+    /// Unrestricts a known file-hoster link (e.g. Rapidgator, 1fichier, Mega, Nitroflare)
+    /// via the active Debrid provider so browser-extension downloads pull the real file
+    /// instead of saving the hoster's HTML landing page.
+    pub async fn resolve_hoster_for_download(&self, url: &str) -> Result<ResolvedBrowserHoster> {
+        let (account, provider) = self.resolve_provider(None)?;
+        let added = provider.add_web_link(url.trim()).await?;
+        let clean_name = added
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+        if added.item_id.starts_with("http://") || added.item_id.starts_with("https://") {
+            return Ok(ResolvedBrowserHoster::DirectUrl {
+                url: added.item_id,
+                filename: clean_name,
+                provider: account.provider,
+            });
+        }
+
+        if added.cached && !added.item_id.is_empty() {
+            if let Ok(dl_url) = provider
+                .get_download_link(&added.item_id, None, CloudItemKind::WebDownload, false)
+                .await
+            {
+                if dl_url.starts_with("http://") || dl_url.starts_with("https://") {
+                    return Ok(ResolvedBrowserHoster::DirectUrl {
+                        url: dl_url,
+                        filename: clean_name,
+                        provider: account.provider,
+                    });
+                }
+            }
+        }
+
+        Ok(ResolvedBrowserHoster::QueuedInCloud {
+            item_id: added.item_id,
+            name: clean_name.unwrap_or_else(|| "Cloud Web Download".to_string()),
+            provider: account.provider,
         })
     }
 
@@ -1297,6 +1527,29 @@ impl AppEngine {
         fetch_subtitles: Option<bool>,
         request_headers: Option<std::collections::HashMap<String, String>>,
     ) -> Result<DownloadTask> {
+        self.enqueue_direct_download_with_provider(
+            url,
+            name,
+            save_dir,
+            None,
+            connections,
+            fetch_subtitles,
+            request_headers,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn enqueue_direct_download_with_provider(
+        &self,
+        url: String,
+        name: Option<String>,
+        save_dir: Option<String>,
+        source_provider: Option<DebridProviderKind>,
+        connections: Option<usize>,
+        fetch_subtitles: Option<bool>,
+        request_headers: Option<std::collections::HashMap<String, String>>,
+    ) -> Result<DownloadTask> {
         if let Some(ref d) = save_dir {
             let _ = self.remember_save_dir(d).await;
         }
@@ -1305,7 +1558,7 @@ impl AppEngine {
                 url,
                 name,
                 save_dir,
-                None,
+                source_provider,
                 connections,
                 None,
                 fetch_subtitles,
@@ -2710,6 +2963,54 @@ mod tests {
             crate::subtitles::providers::decode_subtitle_bytes(cp1250_bytes, "ro"),
             "Română"
         );
+    }
+
+    #[test]
+    fn test_is_debrid_hoster_url_detection_and_cdn_exclusions() {
+        // Real hoster share/file links that MUST be unlocked via Debrid
+        assert!(crate::is_debrid_hoster_url(
+            "https://rapidgator.net/file/1a2b3c4d5e/Movie.2025.mkv.html"
+        ));
+        assert!(crate::is_debrid_hoster_url(
+            "https://www.rapidgator.net/file/1a2b3c4d5e"
+        ));
+        assert!(crate::is_debrid_hoster_url(
+            "https://rg.to/file/1a2b3c4d5e/Archive.rar.html"
+        ));
+        assert!(crate::is_debrid_hoster_url("https://1fichier.com/?abcdef123456"));
+        assert!(crate::is_debrid_hoster_url("https://mega.nz/file/abc#key123"));
+        assert!(crate::is_debrid_hoster_url("https://nitroflare.com/view/12345/file.zip"));
+        assert!(crate::is_debrid_hoster_url("https://katfile.com/abc123/file.rar.html"));
+        assert!(crate::is_debrid_hoster_url("https://ddownload.com/abc123/file.rar"));
+        assert!(crate::is_debrid_hoster_url("https://pixeldrain.com/u/AbCdEf12"));
+        assert!(crate::is_debrid_hoster_url("https://gofile.io/d/XyZ123"));
+        assert!(crate::is_debrid_hoster_url(
+            "https://www.mediafire.com/file/abc123/sample.zip/file"
+        ));
+
+        // Direct CDN download URLs, Debrid CDNs, root homepages, and regular URLs MUST NOT match
+        assert!(!crate::is_debrid_hoster_url("https://rapidgator.net/"));
+        assert!(!crate::is_debrid_hoster_url(
+            "https://prx-12.rapidgator.net/download/token123/file.rar"
+        ));
+        assert!(!crate::is_debrid_hoster_url(
+            "https://download1502.mediafire.com/token/abc/sample.zip"
+        ));
+        assert!(!crate::is_debrid_hoster_url(
+            "https://store3.gofile.io/download/direct/file.zip"
+        ));
+        assert!(!crate::is_debrid_hoster_url(
+            "https://pixeldrain.com/api/file/AbCdEf12?download"
+        ));
+        assert!(!crate::is_debrid_hoster_url(
+            "https://a-14.1fichier.com/c99999999"
+        ));
+        assert!(!crate::is_debrid_hoster_url(
+            "https://s42.debrid.it/dl/xyz123/Movie.2025.mkv"
+        ));
+        assert!(!crate::is_debrid_hoster_url(
+            "https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v0.14.9/app.exe"
+        ));
     }
 
     #[test]

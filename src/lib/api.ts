@@ -11,6 +11,7 @@ import type {
   BrowserBridgeStatus,
   BrowserCapturedEvent,
   BrowserConfirmDownloadEvent,
+  BrowserNoticeEvent,
   BrowserPairRequestEvent,
   ChecksumResult,
   CloudItem,
@@ -264,6 +265,7 @@ export const api = {
     connections?: number | null;
     fetchSubtitles?: boolean | null;
     headers?: Record<string, string> | null;
+    sourceProvider?: DebridProviderKind | null;
   }) =>
     invoke<DownloadTask>("enqueue_direct_download", {
       url: params.url,
@@ -272,6 +274,7 @@ export const api = {
       connections: params.connections ?? null,
       fetchSubtitles: params.fetchSubtitles ?? null,
       headers: params.headers ?? null,
+      sourceProvider: params.sourceProvider ?? null,
     }),
   getDownloadsSnapshot: () =>
     invoke<DownloadsSnapshot>("get_downloads_snapshot"),
@@ -428,6 +431,10 @@ export const api = {
     handler: (evt: BrowserConfirmDownloadEvent) => void
   ): Promise<UnlistenFn> =>
     listen<BrowserConfirmDownloadEvent>("browser:confirm-download", (e) => handler(e.payload)),
+  onBrowserNotice: (
+    handler: (evt: BrowserNoticeEvent) => void
+  ): Promise<UnlistenFn> =>
+    listen<BrowserNoticeEvent>("browser:notice", (e) => handler(e.payload)),
   onBrowserPairRequest: (
     handler: (evt: BrowserPairRequestEvent) => void
   ): Promise<UnlistenFn> =>

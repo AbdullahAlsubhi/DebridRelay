@@ -462,12 +462,14 @@ pub async fn enqueue_direct_download(
     connections: Option<usize>,
     fetch_subtitles: Option<bool>,
     headers: Option<HashMap<String, String>>,
+    source_provider: Option<DebridProviderKind>,
 ) -> CmdResult<DownloadTask> {
     engine
-        .enqueue_direct_download_with_headers(
+        .enqueue_direct_download_with_provider(
             url,
             name,
             save_dir,
+            source_provider,
             connections,
             fetch_subtitles,
             headers,

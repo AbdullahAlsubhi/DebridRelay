@@ -495,6 +495,13 @@ export interface BrowserConfirmDownloadEvent {
   filename: string | null;
   file_size: number | null;
   headers: Record<string, string> | null;
+  source_provider?: DebridProviderKind | null;
+}
+
+export interface BrowserNoticeEvent {
+  level: "success" | "error" | "info" | string;
+  title: string;
+  detail: string;
 }
 
 export interface BrowserPairRequestEvent {

@@ -36,6 +36,15 @@ pub struct BrowserConfirmDownloadEvent {
     pub filename: Option<String>,
     pub file_size: Option<u64>,
     pub headers: Option<HashMap<String, String>>,
+    #[serde(default)]
+    pub source_provider: Option<debrid_core::models::DebridProviderKind>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BrowserNoticeEvent {
+    pub level: String,
+    pub title: String,
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -365,7 +374,7 @@ pub fn spawn_bridge(app: AppHandle, state: BrowserBridgeState) {
             let app_clone = app.clone();
             tokio::spawn(async move {
                 let _ = tokio::time::timeout(
-                    std::time::Duration::from_secs(12),
+                    std::time::Duration::from_secs(30),
                     handle_connection(socket, app_clone),
                 )
                 .await;
@@ -386,9 +395,98 @@ mod server {
     use debrid_core::AppEngine;
 
     use super::{
-        BrowserBridgeState, BrowserCapturedEvent, BrowserConfirmDownloadEvent,
+        BrowserBridgeState, BrowserCapturedEvent, BrowserConfirmDownloadEvent, BrowserNoticeEvent,
         BrowserPairRequestEvent, PairDecision,
     };
+
+    enum FinalizeOutcome {
+        PendingConfirm { name: String, duplicate: bool },
+        Started { id: String, name: String },
+        Error(String),
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn finalize_browser_download(
+        app: &AppHandle,
+        engine: &AppEngine,
+        settings: &debrid_core::models::AppSettings,
+        url: String,
+        filename: Option<String>,
+        file_size: Option<u64>,
+        headers_opt: Option<HashMap<String, String>>,
+        source_provider: Option<debrid_core::models::DebridProviderKind>,
+    ) -> FinalizeOutcome {
+        let snap = engine.get_downloads_snapshot().await;
+        let duplicate_found =
+            has_existing_download_duplicate(&snap.tasks, &url, filename.as_deref());
+        let should_prompt_ui = settings.ask_save_location || duplicate_found;
+
+        if should_prompt_ui {
+            let display_name = filename.clone().unwrap_or_else(|| {
+                url.split('?')
+                    .next()
+                    .and_then(|u| u.rsplit('/').next())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Download")
+                    .to_string()
+            });
+            let _ = app.emit(
+                "browser:confirm-download",
+                &BrowserConfirmDownloadEvent {
+                    url,
+                    filename,
+                    file_size,
+                    headers: headers_opt,
+                    source_provider,
+                },
+            );
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+            return FinalizeOutcome::PendingConfirm {
+                name: display_name,
+                duplicate: duplicate_found,
+            };
+        }
+
+        match engine
+            .enqueue_direct_download_with_provider(
+                url,
+                filename,
+                None,
+                source_provider,
+                None,
+                None,
+                headers_opt,
+            )
+            .await
+        {
+            Ok(task) => {
+                let _ = app.emit(
+                    "browser:captured",
+                    &BrowserCapturedEvent {
+                        id: task.id.clone(),
+                        name: task.name.clone(),
+                        host: task.remote_host.clone(),
+                    },
+                );
+                if settings.browser_bring_to_front {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.unminimize();
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                    }
+                }
+                FinalizeOutcome::Started {
+                    id: task.id,
+                    name: task.name,
+                }
+            }
+            Err(e) => FinalizeOutcome::Error(e.to_string()),
+        }
+    }
 
     fn normalize_dup_filename(raw: &str) -> String {
         let trimmed = raw.trim().to_ascii_lowercase();
@@ -876,93 +974,238 @@ mod server {
                     Some(req_headers)
                 };
 
-                let clean_name = payload
+                let mut clean_name = payload
                     .filename
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty());
 
-                // Check if user wants a Save Location prompt OR if this file was already downloaded
-                let snap = engine.get_downloads_snapshot().await;
-                let duplicate_found =
-                    has_existing_download_duplicate(&snap.tasks, &trimmed_url, clean_name.as_deref());
-                let should_prompt_ui = settings.ask_save_location || duplicate_found;
+                // Automatic Debrid unrestrict for known file hosters (Rapidgator, 1fichier, Mega,
+                // Nitroflare, Katfile, DDownload, etc.) so right-clicking or capturing a hoster
+                // link in Firefox/Chrome unlocks the real file instead of saving an HTML page.
+                let mut resolved_url = trimmed_url;
+                let mut effective_headers = headers_opt;
+                let mut resolved_provider: Option<debrid_core::models::DebridProviderKind> = None;
 
-                if should_prompt_ui {
-                    let display_name = clean_name
-                        .clone()
-                        .unwrap_or_else(|| {
-                            trimmed_url
-                                .split('?')
-                                .next()
-                                .and_then(|u| u.rsplit('/').next())
-                                .filter(|s| !s.is_empty())
-                                .unwrap_or("Download")
-                                .to_string()
-                        });
-                    let _ = app.emit(
-                        "browser:confirm-download",
-                        &BrowserConfirmDownloadEvent {
-                            url: trimmed_url,
-                            filename: clean_name,
-                            file_size: payload.file_size,
-                            headers: headers_opt,
-                        },
-                    );
-                    if let Some(win) = app.get_webview_window("main") {
-                        let _ = win.unminimize();
-                        let _ = win.show();
-                        let _ = win.set_focus();
-                    }
-                    let resp = serde_json::json!({
-                        "ok": true,
-                        "pending_confirm": true,
-                        "duplicate": duplicate_found,
-                        "name": display_name,
-                    })
-                    .to_string();
-                    write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
-                    return;
-                }
-
-                match engine
-                    .enqueue_direct_download_with_headers(
-                        trimmed_url,
-                        clean_name,
-                        None,
-                        None,
-                        None,
-                        headers_opt,
-                    )
-                    .await
-                {
-                    Ok(task) => {
+                if debrid_core::is_debrid_hoster_url(&resolved_url) {
+                    let has_account = !engine.list_accounts().unwrap_or_default().is_empty();
+                    if !has_account {
+                        let msg = "Connect a Debrid account (AllDebrid, Real-Debrid, TorBox, or Premiumize) in Settings to unlock file hoster links.";
                         let _ = app.emit(
-                            "browser:captured",
-                            &BrowserCapturedEvent {
-                                id: task.id.clone(),
-                                name: task.name.clone(),
-                                host: task.remote_host.clone(),
+                            "browser:notice",
+                            &BrowserNoticeEvent {
+                                level: "error".into(),
+                                title: "Debrid account required".into(),
+                                detail: msg.into(),
                             },
                         );
-                        if settings.browser_bring_to_front {
-                            if let Some(win) = app.get_webview_window("main") {
-                                let _ = win.unminimize();
-                                let _ = win.show();
-                                let _ = win.set_focus();
+                        let resp = serde_json::json!({
+                            "ok": false,
+                            "error": msg,
+                        })
+                        .to_string();
+                        write_response(&mut socket, 400, "Bad Request", &resp, cors_origin).await;
+                        return;
+                    }
+
+                    // Run unlock in a background task with a 2.2s fast-path window so already-installed
+                    // v2.0.2 extensions (3s HTTP timeout) never time out on slower Debrid API calls.
+                    let (tx, rx) = tokio::sync::oneshot::channel();
+                    let app_bg = app.clone();
+                    let settings_bg = settings.clone();
+                    let hoster_url_bg = resolved_url.clone();
+                    let fallback_name_bg = clean_name.clone();
+                    let file_size_bg = payload.file_size;
+
+                    tokio::spawn(async move {
+                        let Some(eng) = app_bg.try_state::<AppEngine>() else {
+                            return;
+                        };
+                        let res = eng.resolve_hoster_for_download(&hoster_url_bg).await;
+                        // If the HTTP handler is still waiting, hand the result straight back.
+                        // Otherwise (slow API > 2.2s), finish seamlessly in the background!
+                        if let Err(res) = tx.send(res) {
+                            match res {
+                                Ok(debrid_core::ResolvedBrowserHoster::DirectUrl {
+                                    url,
+                                    filename,
+                                    provider,
+                                }) => {
+                                    let chosen_name = filename.or(fallback_name_bg);
+                                    if let FinalizeOutcome::Error(err) = finalize_browser_download(
+                                        &app_bg,
+                                        &eng,
+                                        &settings_bg,
+                                        url,
+                                        chosen_name,
+                                        file_size_bg,
+                                        None,
+                                        Some(provider),
+                                    )
+                                    .await
+                                    {
+                                        let _ = app_bg.emit(
+                                            "browser:notice",
+                                            &BrowserNoticeEvent {
+                                                level: "error".into(),
+                                                title: "Download failed".into(),
+                                                detail: err,
+                                            },
+                                        );
+                                    }
+                                }
+                                Ok(debrid_core::ResolvedBrowserHoster::QueuedInCloud {
+                                    name,
+                                    provider,
+                                    ..
+                                }) => {
+                                    let _ = app_bg.emit(
+                                        "browser:notice",
+                                        &BrowserNoticeEvent {
+                                            level: "info".into(),
+                                            title: format!(
+                                                "Sent to {} Cloud",
+                                                provider.display_name()
+                                            ),
+                                            detail: name,
+                                        },
+                                    );
+                                }
+                                Err(e) => {
+                                    let _ = app_bg.emit(
+                                        "browser:notice",
+                                        &BrowserNoticeEvent {
+                                            level: "error".into(),
+                                            title: "Could not unlock hoster link".into(),
+                                            detail: e.to_string(),
+                                        },
+                                    );
+                                }
                             }
                         }
+                    });
+
+                    match tokio::time::timeout(std::time::Duration::from_millis(2200), rx).await {
+                        Ok(Ok(Ok(debrid_core::ResolvedBrowserHoster::DirectUrl {
+                            url,
+                            filename,
+                            provider,
+                        }))) => {
+                            resolved_url = url;
+                            if filename.is_some() {
+                                clean_name = filename;
+                            }
+                            effective_headers = None;
+                            resolved_provider = Some(provider);
+                        }
+                        Ok(Ok(Ok(debrid_core::ResolvedBrowserHoster::QueuedInCloud {
+                            item_id,
+                            name,
+                            provider,
+                        }))) => {
+                            let _ = app.emit(
+                                "browser:notice",
+                                &BrowserNoticeEvent {
+                                    level: "info".into(),
+                                    title: format!("Sent to {} Cloud", provider.display_name()),
+                                    detail: name.clone(),
+                                },
+                            );
+                            let resp = serde_json::json!({
+                                "ok": true,
+                                "id": item_id,
+                                "name": name,
+                                "cloud_queued": true,
+                            })
+                            .to_string();
+                            write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
+                            return;
+                        }
+                        Ok(Ok(Err(e))) => {
+                            let err_msg = e.to_string();
+                            let _ = app.emit(
+                                "browser:notice",
+                                &BrowserNoticeEvent {
+                                    level: "error".into(),
+                                    title: "Could not unlock hoster link".into(),
+                                    detail: err_msg.clone(),
+                                },
+                            );
+                            let resp = serde_json::json!({
+                                "ok": false,
+                                "error": err_msg,
+                            })
+                            .to_string();
+                            write_response(
+                                &mut socket,
+                                422,
+                                "Unprocessable Entity",
+                                &resp,
+                                cors_origin,
+                            )
+                            .await;
+                            return;
+                        }
+                        Err(_) => {
+                            // Still unlocking in background — return quickly so extension doesn't time out.
+                            let resp = serde_json::json!({
+                                "ok": true,
+                                "pending_confirm": true,
+                                "unlocking": true,
+                                "name": clean_name.unwrap_or_else(|| "Unlocking via Debrid…".to_string()),
+                            })
+                            .to_string();
+                            write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
+                            return;
+                        }
+                        Ok(Err(_)) => {
+                            write_response(
+                                &mut socket,
+                                500,
+                                "Internal Server Error",
+                                r#"{"ok":false,"error":"Hoster unlock worker closed unexpectedly"}"#,
+                                cors_origin,
+                            )
+                            .await;
+                            return;
+                        }
+                    }
+                }
+
+                match finalize_browser_download(
+                    &app,
+                    &engine,
+                    &settings,
+                    resolved_url,
+                    clean_name,
+                    payload.file_size,
+                    effective_headers,
+                    resolved_provider,
+                )
+                .await
+                {
+                    FinalizeOutcome::PendingConfirm { name, duplicate } => {
                         let resp = serde_json::json!({
                             "ok": true,
-                            "id": task.id,
-                            "name": task.name,
+                            "pending_confirm": true,
+                            "duplicate": duplicate,
+                            "name": name,
                         })
                         .to_string();
                         write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
                     }
-                    Err(e) => {
+                    FinalizeOutcome::Started { id, name } => {
+                        let resp = serde_json::json!({
+                            "ok": true,
+                            "id": id,
+                            "name": name,
+                        })
+                        .to_string();
+                        write_response(&mut socket, 200, "OK", &resp, cors_origin).await;
+                    }
+                    FinalizeOutcome::Error(err) => {
                         let resp = serde_json::json!({
                             "ok": false,
-                            "error": e.to_string(),
+                            "error": err,
                         })
                         .to_string();
                         write_response(
@@ -1248,18 +1491,48 @@ mod server {
                     } else {
                         Some(req_headers)
                     };
-                    let clean_name = item
+                    let mut clean_name = item
                         .filename
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty());
+                    let mut final_url = trimmed_url;
+                    let mut final_headers = headers_opt;
+                    let mut source_provider: Option<debrid_core::models::DebridProviderKind> = None;
+
+                    if debrid_core::is_debrid_hoster_url(&final_url) {
+                        match engine.resolve_hoster_for_download(&final_url).await {
+                            Ok(debrid_core::ResolvedBrowserHoster::DirectUrl {
+                                url,
+                                filename,
+                                provider,
+                            }) => {
+                                final_url = url;
+                                if filename.is_some() {
+                                    clean_name = filename;
+                                }
+                                final_headers = None;
+                                source_provider = Some(provider);
+                            }
+                            Ok(debrid_core::ResolvedBrowserHoster::QueuedInCloud { .. }) => {
+                                queued += 1;
+                                continue;
+                            }
+                            Err(e) => {
+                                tracing::warn!("Batch hoster unlock failed for {final_url}: {e}");
+                                continue;
+                            }
+                        }
+                    }
+
                     if engine
-                        .enqueue_direct_download_with_headers(
-                            trimmed_url,
+                        .enqueue_direct_download_with_provider(
+                            final_url,
                             clean_name,
                             None,
+                            source_provider,
                             None,
                             None,
-                            headers_opt,
+                            final_headers,
                         )
                         .await
                         .is_ok()

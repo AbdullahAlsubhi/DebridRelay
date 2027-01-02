@@ -1199,6 +1199,67 @@
   const DOWNLOADABLE_EXT_RE =
     /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|zst|iso|img|exe|msi|dmg|pkg|deb|rpm|appimage|apk|pdf|epub|doc|docx|xls|xlsx|ppt|pptx|mp4|mkv|webm|mov|m4v|avi|mp3|m4a|flac|ogg|wav|torrent|bin|cab|nsp|xci|rom|pak)$/i;
 
+  const DEBRID_HOSTER_DOMAINS = [
+    "rapidgator.net",
+    "rg.to",
+    "1fichier.com",
+    "mega.nz",
+    "mega.co.nz",
+    "mediafire.com",
+    "nitroflare.com",
+    "turbobit.net",
+    "katfile.com",
+    "katfile.cloud",
+    "ddownload.com",
+    "ddownload.net",
+    "uploaded.net",
+    "ul.to",
+    "uploadgig.com",
+    "alfafile.net",
+    "filefactory.com",
+    "hitfile.net",
+    "keep2share.cc",
+    "k2s.cc",
+    "tezfiles.com",
+    "fileboom.me",
+    "fboom.me",
+    "fikper.com",
+    "mexa.sh",
+    "send.cm",
+    "send.now",
+    "pixeldrain.com",
+    "gofile.io",
+    "krakenfiles.com",
+    "buzzheavier.com",
+    "fuckingfast.co",
+    "datanodes.to",
+    "qiwi.gg",
+    "vikingfile.com",
+    "hexload.com",
+    "drop.download",
+    "uptobox.com",
+    "dailyuploads.net",
+    "usersdrive.com",
+    "filer.net",
+    "filejoker.net",
+    "takefile.link",
+    "uploady.io",
+    "workupload.com",
+    "megaup.net",
+    "rapidrar.com",
+  ];
+
+  function isDebridHosterHref(rawUrl) {
+    try {
+      const u = new URL(rawUrl, location.href);
+      const host = u.hostname.toLowerCase().replace(/^www\./, "");
+      if ((!u.pathname || u.pathname === "/") && !u.search) return false;
+      return DEBRID_HOSTER_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+    } catch {
+      return false;
+    }
+  }
+
   function filenameFromHref(rawUrl, fallbackText = "") {
     try {
       const u = new URL(rawUrl, location.href);
@@ -1243,7 +1304,8 @@
       try {
         pathOnly = new URL(href).pathname;
       } catch {}
-      const isFile = Boolean(dlAttr) || DOWNLOADABLE_EXT_RE.test(pathOnly);
+      const isFile =
+        Boolean(dlAttr) || DOWNLOADABLE_EXT_RE.test(pathOnly) || isDebridHosterHref(href);
       if (!selectionOnly && !isFile) continue;
       seen.add(href);
       const name = dlAttr || filenameFromHref(href, a.textContent);
