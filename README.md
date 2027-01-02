@@ -5,44 +5,31 @@
 <h1>DebridRelay</h1>
 
 <p>
-  <a href="https://abdullahalsubhi.github.io/DebridRelay/">
-    <img src="https://img.shields.io/badge/WEBSITE-DEBRIDRELAY-151518?style=for-the-badge&logo=googlechrome&logoColor=E78A4E&labelColor=151518" alt="DebridRelay Website" />
-  </a>
   <a href="https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest">
-    <img src="https://img.shields.io/github/v/release/AbdullahAlsubhi/DebridRelay?style=for-the-badge&label=RELEASES&color=151518&labelColor=151518&logo=github&logoColor=E78A4E" alt="Releases" />
-  </a>
-  <a href="https://x.com/DebridRelay">
-    <img src="https://img.shields.io/badge/TWITTER_%2F_X-%40DebridRelay-151518?style=for-the-badge&logo=x&logoColor=EAE0CC&labelColor=151518" alt="Follow @DebridRelay on X" />
-  </a>
-  <a href="https://www.reddit.com/r/DebridRelay/">
-    <img src="https://img.shields.io/badge/REDDIT-r%2FDebridRelay-151518?style=for-the-badge&logo=reddit&logoColor=E78A4E&labelColor=151518" alt="Join r/DebridRelay on Reddit" />
-  </a>
-  <a href="https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja">
-    <img src="https://img.shields.io/badge/EXTENSION-CHROME_WEB_STORE-151518?style=for-the-badge&logo=googlechrome&logoColor=E78A4E&labelColor=151518" alt="Install DebridRelay Browser Extension on Chrome Web Store" />
-  </a>
-  <a href="https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/">
-    <img src="https://img.shields.io/badge/EXTENSION-FIREFOX_ADD--ONS-151518?style=for-the-badge&logo=firefoxbrowser&logoColor=E78A4E&labelColor=151518" alt="Install DebridRelay Browser Extension on Firefox Add-ons" />
-  </a>
-  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.debridrelay.desktop%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAbdullahAlsubhi%2FDebridRelay%22%2C%22author%22%3A%22AbdullahAlsubhi%22%2C%22name%22%3A%22DebridRelay%22%7D">
-    <img src="https://img.shields.io/badge/ANDROID-OBTAINIUM-151518?style=for-the-badge&logo=android&logoColor=E78A4E&labelColor=151518" alt="Get DebridRelay on Obtainium" />
-  </a>
-  <a href="https://abdullahalsubhi.github.io/DebridRelay/fdroid/">
-    <img src="https://img.shields.io/badge/ANDROID-F--DROID_REPO-151518?style=for-the-badge&logo=fdroid&logoColor=E78A4E&labelColor=151518" alt="Add Official DebridRelay F-Droid Repository" />
-  </a>
-  <a href="#quick-install">
-    <img src="https://img.shields.io/badge/INSTALL-1--LINE-151518?style=for-the-badge&logo=windowsterminal&logoColor=E78A4E&labelColor=151518" alt="Quick Install" />
+    <img src="https://img.shields.io/github/v/release/AbdullahAlsubhi/DebridRelay?style=for-the-badge&label=RELEASE&color=151518&labelColor=151518&logo=github&logoColor=E78A4E" alt="Latest Release" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/LICENSE-MIT-151518?style=for-the-badge&logo=opensourceinitiative&logoColor=D4BE98&labelColor=151518" alt="MIT License" />
   </a>
-  <a href="https://ko-fi.com/debridrelay">
-    <img src="https://img.shields.io/badge/SUPPORT-KO--FI-151518?style=for-the-badge&logo=kofi&logoColor=E78A4E&labelColor=151518" alt="Support on Ko-fi" />
+  <a href="https://www.reddit.com/r/DebridRelay/">
+    <img src="https://img.shields.io/badge/REDDIT-r%2FDebridRelay-151518?style=for-the-badge&logo=reddit&logoColor=E78A4E&labelColor=151518" alt="Join r/DebridRelay on Reddit" />
+  </a>
+  <a href="https://x.com/DebridRelay">
+    <img src="https://img.shields.io/badge/X-%40DebridRelay-151518?style=for-the-badge&logo=x&logoColor=EAE0CC&labelColor=151518" alt="Follow @DebridRelay on X" />
   </a>
 </p>
 
 <p>
-  <strong>A fast, native Rust + Tauri v2 desktop &amp; mobile client for multi-source search, Debrid cloud management, and high-speed multi-connection downloads.</strong><br />
+  <strong>A fast, native Rust + Tauri v2 desktop &amp; mobile client for multi-source search, Debrid cloud management, and multi-connection downloads.</strong><br />
   Lightweight and open-source — built for <strong>Windows, macOS, Linux, and Android</strong>.
+</p>
+
+<p>
+  <a href="https://abdullahalsubhi.github.io/DebridRelay/"><strong>Website</strong></a> &nbsp;&middot;&nbsp;
+  <a href="#quick-install"><strong>Quick Install</strong></a> &nbsp;&middot;&nbsp;
+  <a href="#direct-downloads"><strong>Browser Extensions</strong></a> &nbsp;&middot;&nbsp;
+  <a href="https://abdullahalsubhi.github.io/DebridRelay/fdroid/"><strong>Android F-Droid</strong></a> &nbsp;&middot;&nbsp;
+  <a href="https://ko-fi.com/debridrelay"><strong>Support</strong></a>
 </p>
 
 <br />
