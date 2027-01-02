@@ -1,6 +1,6 @@
 cask "debridrelay" do
-  version "0.14.10"
-  sha256 "508dcd3fe9708169d9a278c2af0b7032a30b3bb26b95ee1b500b41af5af03260"
+  version "0.14.11"
+  sha256 "89486e3688fe43c1fb918132e905c32aec24314689949fcabb481bd798b6175e"
 
   url "https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v#{version}/DebridRelay_#{version}_universal.dmg",
       verified: "github.com/AbdullahAlsubhi/DebridRelay/"

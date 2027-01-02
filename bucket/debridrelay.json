@@ -1,12 +1,12 @@
 {
-    "version": "0.14.10",
+    "version": "0.14.11",
     "description": "Native Rust and Tauri v2 client for plugin search, Debrid cloud management, and multi-connection downloads",
     "homepage": "https://abdullahalsubhi.github.io/DebridRelay/",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v0.14.10/DebridRelay_0.14.10_x64-portable.zip",
-            "hash": "6cffcaa12af70577b58bc9ca2add2fdc37476f9a412a64da7dbe2ac293989056"
+            "url": "https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v0.14.11/DebridRelay_0.14.11_x64-portable.zip",
+            "hash": "5fcbfadddfecb50df969dc5210f91166ce228a67d94f41fc7235e04dd02c4046"
         }
     },
     "bin": "debridrelay.exe",

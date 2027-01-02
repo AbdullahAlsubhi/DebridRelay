@@ -1,6 +1,6 @@
 pkgbase = debridrelay-bin
 	pkgdesc = Native Rust + Tauri v2 Debrid cloud manager, plugin search client, and multi-connection download manager
-	pkgver = 0.14.10
+	pkgver = 0.14.11
 	pkgrel = 1
 	url = https://github.com/AbdullahAlsubhi/DebridRelay
 	arch = x86_64
@@ -14,9 +14,9 @@ pkgbase = debridrelay-bin
 	provides = debridrelay
 	conflicts = debridrelay
 	options = !strip
-	source_x86_64 = debridrelay-bin-0.14.10.deb::https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v0.14.10/DebridRelay_0.14.10_amd64.deb
-	source_x86_64 = LICENSE-0.14.10::https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/v0.14.10/LICENSE
-	sha256sums_x86_64 = f67f76f32903a4c38360c4622e38e1fa864aa97307a52395b550304ac53a3a78
+	source_x86_64 = debridrelay-bin-0.14.11.deb::https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v0.14.11/DebridRelay_0.14.11_amd64.deb
+	source_x86_64 = LICENSE-0.14.11::https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/v0.14.11/LICENSE
+	sha256sums_x86_64 = 75b8b8b7f16940bf22ce54e4c8cac0ab5c5f383986ab8ae13bf9b99adb5ef780
 	sha256sums_x86_64 = SKIP
 
 pkgname = debridrelay-bin
