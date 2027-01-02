@@ -105,7 +105,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
     <th align="center">Debrid Cloud Manager &amp; Remote ZIP Browser</th>
   </tr>
   <tr>
-    <td><img src="docs/images/screen-downloads.png" alt="16-connection parallel Rust downloader with collapsible multi-file packs, nested MD5 subfolder preservation, and Verified integrity badges" /></td>
+    <td><img src="docs/images/screen-downloads.png" alt="Multi-connection parallel Rust downloader with collapsible multi-file packs, nested MD5 subfolder preservation, and Verified integrity badges" /></td>
     <td><img src="docs/images/screen-cloud.png" alt="Debrid Cloud manager with Play for videos, Browse ZIP for archives, Download, and file inspection" /></td>
   </tr>
   <tr>
