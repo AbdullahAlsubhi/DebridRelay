@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DebridRelay: native Debrid client and multi-connection downloader</title>
-<meta name="description" content="32-connection Rust download manager, web video and playlist capture, and four Debrid providers for Windows, macOS, Linux, and Android.">
+<meta name="description" content="Fast multi-connection Rust download manager, web video and playlist capture, and four Debrid providers for Windows, macOS, Linux, and Android.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="DebridRelay: native Debrid client and multi-connection downloader">
-<meta property="og:description" content="32-connection Rust download manager, web video and playlist capture, and four Debrid providers for Windows, macOS, Linux, and Android.">
+<meta property="og:description" content="Fast multi-connection Rust download manager, web video and playlist capture, and four Debrid providers for Windows, macOS, Linux, and Android.">
 <meta property="og:image" content="share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="images/logo.png" type="image/png">
@@ -258,7 +258,7 @@
       <div class="hero__c">
         <a class="pill" href="https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest"><span>v0.14.10 release</span><span class="muted">Windows, macOS, Linux and Android</span></a>
         <h1 id="hero-h">Debrid client and downloader</h1>
-        <p class="hero__lead">32-connection Rust download engine, web video and playlist capture, and four Debrid providers in one native app for Windows, macOS, Linux, and Android.</p>
+        <p class="hero__lead">Fast multi-connection Rust download engine, web video and playlist capture, and four Debrid providers in one native app for Windows, macOS, Linux, and Android.</p>
         <div class="btn-row">
           <a class="btn btn--primary" href="#install">Download DebridRelay<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
           <a class="btn btn--secondary" href="https://github.com/AbdullahAlsubhi/DebridRelay">View source on GitHub</a>
@@ -413,17 +413,17 @@
       </div>
       <div class="grid">
         <article class="card card--row span-6">
-          <h3>Splits transfers across 32 lanes</h3>
+          <h3>Fast parallel downloads with resume</h3>
           <p>Work-stealing ranges, sparse allocation, 64-byte overlap checks, and a v2.0.2 browser extension.</p>
           <div class="panel panel--flush">
             <div class="dg" data-diagram><script type="application/json">{
               "layout": "lanes",
-              "alt": "A download link enters DebridRelay and splits across 32 parallel connections, SQLite resume checkpoints, and MD5 checksum verification.",
+              "alt": "A download link enters DebridRelay and splits across parallel connections, SQLite resume checkpoints, and MD5 checksum verification.",
               "curve": "curve",
               "input": { "label": "Browser", "icon": "firefox", "meta": "HTTPS" },
               "core": { "label": "DebridRelay", "icon": "ui:box" },
               "lanes": [
-                { "label": "32 Lanes", "icon": "ui:zap", "meta": "Range 206", "done": true },
+                { "label": "Parallel", "icon": "ui:zap", "meta": "Range 206", "done": true },
                 { "label": "SQLite", "icon": "ui:database", "meta": "Checkpoints", "done": true },
                 { "label": "Sidecar MD5", "icon": "ui:check", "meta": "Verified", "done": true }
               ]
@@ -431,8 +431,8 @@
           </div>
         </article>
         <article class="card card--row span-6">
-          <h3>Runs in nine languages with Arabic RTL</h3>
-          <p>Full right-to-left Arabic alongside eight other languages, 12 dark themes, a custom theme editor, and compact mode.</p>
+          <h3>Multi-language UI and custom themes</h3>
+          <p>Includes full right-to-left layout support, dark theme presets, a custom theme editor, and compact mode.</p>
           <div class="panel panel--flush">
             <img class="frame__img" src="images/screen-arabic-rtl.png" width="1440" height="810" style="object-position: right top;" alt="DebridRelay running in full right-to-left Arabic interface" loading="lazy">
           </div>
@@ -449,8 +449,12 @@
           <p class="t-lead muted">Verified against SHA256SUMS.txt on every GitHub release, with in-app updates built in.</p>
           <ul class="cmd-list">
             <li>
-              <strong>Windows (PowerShell)</strong>
+              <strong>Windows (PowerShell · Installer, Portable ZIP &amp; MSI)</strong>
               <code>irm https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/install.ps1 | iex</code>
+            </li>
+            <li>
+              <strong>macOS (Homebrew Cask)</strong>
+              <code>brew install --cask abdullahalsubhi/tap/debridrelay</code>
             </li>
             <li>
               <strong>macOS (Universal DMG) &amp; Linux (AppImage)</strong>
@@ -458,7 +462,7 @@
             </li>
             <li>
               <strong>Android (arm64-v8a APK · native 4K video downloads)</strong>
-              <span><a class="link" href="https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest">Get the latest APK and SHA-256 checksums</a></span>
+              <span><a class="link" href="https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest">Get the latest APK</a> &nbsp;·&nbsp; <a class="link" href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.debridrelay.desktop%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAbdullahAlsubhi%2FDebridRelay%22%2C%22author%22%3A%22AbdullahAlsubhi%22%2C%22name%22%3A%22DebridRelay%22%7D">Obtainium 1-Click</a></span>
             </li>
             <li>
               <strong>Browser Extension v2.0.2 (Chrome, Brave, Edge, Firefox)</strong>
@@ -495,8 +499,8 @@
 
       <div class="grid facts-row" data-moment="counter-rolls">
         <div class="span-3">
-          <p class="t-stat">32</p>
-          <p class="t-small muted">parallel connections per download</p>
+          <p class="t-stat">4</p>
+          <p class="t-small muted">platforms: Windows, macOS, Linux, Android</p>
         </div>
         <div class="span-3">
           <p class="t-stat">4</p>
@@ -504,7 +508,7 @@
         </div>
         <div class="span-3">
           <p class="t-stat">9</p>
-          <p class="t-small muted">built-in languages including Arabic RTL</p>
+          <p class="t-small muted">built-in interface languages</p>
         </div>
         <div class="span-3">
           <p class="t-stat">12</p>
@@ -583,6 +587,7 @@
           <h3>Community</h3>
           <ul>
             <li><a href="https://github.com/AbdullahAlsubhi/DebridRelay">GitHub</a></li>
+            <li><a href="https://www.reddit.com/r/DebridRelay/">Reddit (r/DebridRelay)</a></li>
             <li><a href="https://x.com/DebridRelay">X (@DebridRelay)</a></li>
             <li><a href="https://ko-fi.com/debridrelay">Support on Ko-fi</a></li>
             <li><a href="https://github.com/sponsors/AbdullahAlsubhi">GitHub Sponsors</a></li>

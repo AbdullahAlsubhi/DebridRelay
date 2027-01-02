@@ -14,6 +14,9 @@
   <a href="https://x.com/DebridRelay">
     <img src="https://img.shields.io/badge/TWITTER_%2F_X-%40DebridRelay-151518?style=for-the-badge&logo=x&logoColor=EAE0CC&labelColor=151518" alt="Follow @DebridRelay on X" />
   </a>
+  <a href="https://www.reddit.com/r/DebridRelay/">
+    <img src="https://img.shields.io/badge/REDDIT-r%2FDebridRelay-151518?style=for-the-badge&logo=reddit&logoColor=E78A4E&labelColor=151518" alt="Join r/DebridRelay on Reddit" />
+  </a>
   <a href="https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja">
     <img src="https://img.shields.io/badge/EXTENSION-CHROME_WEB_STORE-151518?style=for-the-badge&logo=googlechrome&logoColor=E78A4E&labelColor=151518" alt="Install DebridRelay Browser Extension on Chrome Web Store" />
   </a>
@@ -41,13 +44,13 @@
 
 <br />
 
-<img src="docs/images/banner.png" width="100%" alt="DebridRelay — Multi-Source Search, Debrid Cloud Manager, and 32-Connection Rust Downloader" />
+<img src="docs/images/banner.png" width="100%" alt="DebridRelay — Multi-Source Search, Debrid Cloud Manager, and Multi-Connection Rust Downloader" />
 
 </div>
 
 <br />
 
-DebridRelay brings multi-source plugin search, Debrid cloud management, direct media playback, and a segmented Rust download manager into a single native desktop and mobile application. Query your configured search plugins or Torznab feeds with live **Instant Cached** status indicators, manage your cloud library across TorBox, Real-Debrid, AllDebrid, and Premiumize, stream directly to **VLC / mpv**, pull down files over up to **32 parallel connections** with SQLite-backed pause/resume, and auto-sync subtitles — all from one unified interface.
+DebridRelay brings multi-source plugin search, Debrid cloud management, direct media playback, and a segmented Rust download manager into a single native desktop and mobile application. Query your configured search plugins or Torznab feeds with live **Instant Cached** status indicators, manage your cloud library across TorBox, Real-Debrid, AllDebrid, and Premiumize, stream directly to **VLC / mpv**, pull down files over parallel connections with SQLite-backed pause/resume, and auto-sync subtitles — all from one unified interface.
 
 ---
 
@@ -107,7 +110,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
   </tr>
   <tr>
     <th align="center">Unified Home Dashboard</th>
-    <th align="center">Full Arabic RTL &amp; 9 Built-In Languages</th>
+    <th align="center">Multi-Language &amp; RTL Interface</th>
   </tr>
   <tr>
     <td><img src="docs/images/screen-home.png" alt="DebridRelay Home dashboard combining Search, live Downloads, and Cloud" /></td>
@@ -123,7 +126,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
 |---|---|
 | Switching between separate search tools and indexers | **Extensible Plugin Search** with deduplication, quality/language filters &amp; live **Instant Cached** status indicators |
 | Managing multiple Debrid web dashboards in the browser | **Multi-Provider Cloud Manager** supporting TorBox, Real-Debrid, AllDebrid &amp; Premiumize with 1-click **VLC / mpv** streaming |
-| Copying direct links into an external download manager | **32-Connection Segmented Rust Engine** with SQLite-persisted byte-exact pause/resume &amp; automatic link refresh |
+| Copying direct links into an external download manager | **Segmented Rust Download Engine** with SQLite-persisted byte-exact pause/resume &amp; automatic link refresh |
 | Manually searching for and re-timing subtitle tracks | **Built-In Subtitle Fetch &amp; Audio-VAD AutoSync** directly alongside your downloads |
 
 ---
@@ -139,8 +142,8 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
     - Install user-selected qBittorrent-compatible `.py` search plugins by **URL**, **local file**, or plugin registry sync (Android bundles Python 3.13 natively; desktop uses system Python 3).
     - Import existing plugins from a local qBittorrent installation (`nova3/engines`) in one click on desktop.
     - Connect custom **Torznab** endpoints (**Jackett / Prowlarr**) with automatic local server detection.
-- **32-Connection Segmented Rust Download Engine**
-  - Parallel HTTP `206 Partial Content` downloader (1–32 connections, dynamic work-stealing, NTFS sparse allocation on Windows, 64-byte resume overlap verification, and single-flight pause/resume safety).
+- **Segmented Rust Download Engine**
+  - Parallel HTTP `206 Partial Content` downloader (configurable multi-connection transfers, dynamic work-stealing, NTFS sparse allocation on Windows, 64-byte resume overlap verification, and single-flight pause/resume safety).
   - SQLite-persisted byte-exact **Pause &amp; Resume** across restarts, automatic Debrid link refresh on expiry, manual **Refresh Expired Download Link** (update URL on paused/failed downloads while preserving every downloaded byte), **Download Scheduler** (schedule full-speed windows by hour and weekday, automatically pausing or throttling outside that window), optional **Auto-Categorize by File Type** (`Videos`, `Music`, `Archives`, `Programs`, `Documents`, `Images` — keeping multi-file packs intact and respecting manual folders), drag-and-drop queue ordering, **One-by-one** sequential mode, **Compact list** &amp; **Cards** view density, collapsible multi-file packs that preserve nested subfolders (`MD5/`, etc.), completion timestamps, click-filename-to-open, unopened new-download highlighting, **Save Location** prompt (with "Don't ask again"), **Duplicate Download** warning with 1-click **Open Existing File**, global GCRA speed cap, resumable multi-connection ZIP64 packing, optional HatchZip archive extraction, and post-download Sleep/Shutdown actions.
 - **Built-In Video, Audio &amp; Playlist Downloader (Desktop &amp; Android) + Smart Link &amp; Clipboard Auto-Detection**
   - Paste (or copy via the optional **Clipboard Auto-Monitor**) any video link, playlist URL, multi-line link batch, magnet URI, `.torrent` URL, hoster link, or direct file URL — DebridRelay automatically detects the link type and routes it straight to download or the quality/playlist picker, with no Debrid account required.
@@ -149,14 +152,14 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
   - Verify completed downloads against provider MD5 digests or local and on-demand cloud sidecar checksum manifests (`.md5`, `.sha256`, `.sha1`, including nested `MD5/` manifests) with single-flight hashing, per-pack sidecar caching, and an optional auto-verify setting.
 - **Zero-Click Browser Integration &amp; Per-Video Floating Downloader (Desktop)**
   - Official [Chrome Web Store](https://chromewebstore.google.com/detail/ppggmdhkdcnbcjfnggjhogpaaefllhja) (Chrome, Brave, Edge, Opera, Vivaldi) and [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/debridrelay-download-manager/) companion extensions using native messaging auto-connect (zero token setup, auto-launches DebridRelay when closed) with loopback fallback.
-  - Intercepts browser downloads with authenticated cookies/headers, supports **Alt + Click** bypass and 1-click magnet links, **Pause / Skip** per site, and a draggable, minimizable floating video button that binds to each web `<video>` player with **Video (MP4)**, **Audio Only (MP3)**, and **More qualities** multi-resolution HLS capture over 8 parallel Rust connections. See [PRIVACY.md](PRIVACY.md).
+  - Intercepts browser downloads with authenticated cookies/headers, auto-unlocks Debrid file hoster links sent from the browser, supports **Alt + Click** bypass and 1-click magnet links, **Pause / Skip** per site, and a draggable, minimizable floating video button that binds to each web `<video>` player with **Video (MP4)**, **Audio Only (MP3)**, and **More qualities** multi-resolution HLS capture over parallel Rust connections. See [PRIVACY.md](PRIVACY.md).
 - **Subtitle Fetch &amp; Audio AutoSync**
   - Multi-language subtitle lookup, backup/restore, manual timing offset, and built-in audio-VAD subtitle auto-sync.
-- **9 Built-In Languages (Full Arabic RTL) &amp; 12 Dark Themes + Custom Theme**
-  - Native support for English, **العربية** (full right-to-left layout), Español, Русский, Français, Deutsch, Português, Türkçe, and **Română**.
-  - Ships with **Matte Graphite** as the default theme plus **11 additional dark presets** (True OLED Black, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro, Tokyo Night, Solarized Dark, and Vesper) and a **Custom Theme** color editor.
+- **Multi-Language Interface &amp; Dark Themes**
+  - Available in English, **العربية** (full right-to-left layout), Español, Русский, Français, Deutsch, Português, Türkçe, and **Română**.
+  - Ships with **Matte Graphite** as the default theme plus additional dark presets (True OLED Black, Catppuccin, Dracula, Everforest, Gruvbox Material, Monokai, Nord, One Dark Pro, Tokyo Night, Solarized Dark, and Vesper) and a **Custom Theme** color editor.
 - **Cross-Platform &amp; Seamless In-App Updates**
-  - **Windows** (`x64` NSIS / MSI), **macOS** (Apple Silicon &amp; Intel Universal `.dmg` with LaunchAgent autostart, native browser messaging, `pbpaste`, and IINA/mpv/VLC playback), **Linux** (`AppImage` with embedded `AppImageUpdate` `.zsync` delta metadata, `.deb`, and `.rpm` with native `mpv`/`vlc`, Wayland/X11 clipboard, `systemctl`, XDG handlers), and **Android** (`arm64-v8a` APK with foreground download service and adaptive icons).
+  - **Windows** (`x64` NSIS / Portable ZIP / MSI), **macOS** (Apple Silicon &amp; Intel Universal `.dmg` with LaunchAgent autostart, native browser messaging, `pbpaste`, and IINA/mpv/VLC playback), **Linux** (`AppImage` with embedded `AppImageUpdate` `.zsync` delta metadata, `.deb`, and `.rpm` with native `mpv`/`vlc`, Wayland/X11 clipboard, `systemctl`, XDG handlers), and **Android** (`arm64-v8a` APK with foreground download service and adaptive icons).
   - Built-in release checks (with periodic background checks on resume) and **1-click in-place upgrades** (Windows silent `/S /UPDATE`, Linux AppImage atomic swap + `AppImageUpdate` `.zsync`, and signed Android APK updates).
 
 ---
@@ -206,7 +209,7 @@ npx tauri android build --apk --target aarch64
 ## Community, Privacy &amp; License
 
 - Project Website: **[abdullahalsubhi.github.io/DebridRelay](https://abdullahalsubhi.github.io/DebridRelay/)**
-- Follow updates on X (Twitter): **[@DebridRelay](https://x.com/DebridRelay)**
+- Community &amp; Updates: **[r/DebridRelay](https://www.reddit.com/r/DebridRelay/)** · **[@DebridRelay on X](https://x.com/DebridRelay)**
 - Report issues &amp; feature requests: [GitHub Issues](https://github.com/AbdullahAlsubhi/DebridRelay/issues)
 - Privacy Policy: [PRIVACY.md](PRIVACY.md) — zero telemetry, zero analytics, strictly local client.
 - Release Verification &amp; Code Signing Policy: [CODE_SIGNING.md](CODE_SIGNING.md) — all GitHub release binaries are built reproducibly via GitHub Actions from this repository and published alongside `SHA256SUMS.txt` (applying for free open-source Windows code signing via [SignPath.io](https://signpath.io) / [SignPath Foundation](https://signpath.org)).
