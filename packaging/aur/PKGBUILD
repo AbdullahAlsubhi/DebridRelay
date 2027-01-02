@@ -1,8 +1,8 @@
 # Maintainer: Abdullah Alsubhi <debridrelay@gmail.com>
 pkgname=debridrelay-bin
-pkgver=0.14.9
+pkgver=0.14.10
 pkgrel=1
-pkgdesc="Native Rust + Tauri v2 Debrid cloud manager, plugin search client, and 32-connection download manager"
+pkgdesc="Native Rust + Tauri v2 Debrid cloud manager, plugin search client, and multi-connection download manager"
 arch=('x86_64')
 url="https://github.com/AbdullahAlsubhi/DebridRelay"
 license=('MIT')
@@ -24,7 +24,7 @@ source_x86_64=(
   "LICENSE-${pkgver}::https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/v${pkgver}/LICENSE"
 )
 sha256sums_x86_64=(
-  'cec62214835affb08b05129c57a42d97b57eea5d830e0d3ebe46a8e169291aec'
+  'f67f76f32903a4c38360c4622e38e1fa864aa97307a52395b550304ac53a3a78'
   'SKIP'
 )
 

@@ -21,6 +21,8 @@ use serde_json::{json, Value};
 pub const NATIVE_HOST_NAME: &str = "com.debridrelay.host";
 pub const OFFICIAL_CHROME_ORIGIN: &str =
     "chrome-extension://ppggmdhkdcnbcjfnggjhogpaaefllhja/";
+pub const OFFICIAL_EDGE_ORIGIN: &str =
+    "chrome-extension://pofiifdljmookcbibcbnapendocfoppg/";
 pub const OFFICIAL_FIREFOX_ID: &str = "extension@debridrelay.app";
 
 const MAX_NATIVE_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
@@ -156,7 +158,7 @@ pub fn register_native_messaging_hosts(
         "description": "DebridRelay Native Messaging Host",
         "path": exe_path,
         "type": "stdio",
-        "allowed_origins": [OFFICIAL_CHROME_ORIGIN]
+        "allowed_origins": [OFFICIAL_CHROME_ORIGIN, OFFICIAL_EDGE_ORIGIN]
     }))
     .unwrap_or_default();
 

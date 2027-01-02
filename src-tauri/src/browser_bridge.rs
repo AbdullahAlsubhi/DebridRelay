@@ -74,6 +74,8 @@ const PAIR_REQUEST_TTL: Duration = Duration::from_secs(90);
 /// Official signed Chrome Web Store extension origin (cryptographically bound to our CWS key;
 /// works across Chrome, Brave, Edge, Vivaldi, Opera, and Arc).
 const OFFICIAL_CWS_ORIGIN: &str = "chrome-extension://ppggmdhkdcnbcjfnggjhogpaaefllhja";
+/// Official signed Microsoft Edge Add-ons Store extension origin.
+const OFFICIAL_EDGE_ORIGIN: &str = "chrome-extension://pofiifdljmookcbibcbnapendocfoppg";
 
 #[derive(Clone)]
 pub struct BrowserBridgeState {
@@ -128,7 +130,8 @@ impl BrowserBridgeState {
         let mut rt = self.inner.write().await;
         rt.pending_pairs
             .retain(|_, entry| entry.created_at.elapsed() < PAIR_REQUEST_TTL);
-        let auto_approve = origin.eq_ignore_ascii_case(OFFICIAL_CWS_ORIGIN);
+        let auto_approve = origin.eq_ignore_ascii_case(OFFICIAL_CWS_ORIGIN)
+            || origin.eq_ignore_ascii_case(OFFICIAL_EDGE_ORIGIN);
         let initial_decision = if auto_approve {
             PairDecision::Approved
         } else {
