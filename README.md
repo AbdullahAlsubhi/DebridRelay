@@ -77,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/AbdullahAlsubhi/DebridRelay/main/in
 
 | Platform | Packages | Download |
 |---|---|---|
-| **Windows (x64)** | NSIS Installer (`*-setup.exe`) · MSI (`*.msi`) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
+| **Windows (x64)** | NSIS Installer (`*-setup.exe`) · Portable ZIP (`*-portable.zip`) · MSI (`*.msi`) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **macOS (Apple Silicon &amp; Intel)** | Universal `*_universal.dmg` (M1–M4 + Intel) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Linux (x86_64)** | `*.AppImage` (with `.zsync` AppImageUpdate support) · `*.deb` · `*.rpm` | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) |
 | **Android (arm64-v8a)** | Signed `*_android_arm64-v8a.apk` (Android 7.0+) | [Latest Release](https://github.com/AbdullahAlsubhi/DebridRelay/releases/latest) · [Obtainium 1-Click](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.debridrelay.desktop%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAbdullahAlsubhi%2FDebridRelay%22%2C%22author%22%3A%22AbdullahAlsubhi%22%2C%22name%22%3A%22DebridRelay%22%7D) |

@@ -181,10 +181,11 @@ fn create_main_window(
     log_path: &Path,
     start_minimized: bool,
 ) -> tauri::Result<tauri::WebviewWindow> {
-    let local_data = app
-        .path()
-        .app_local_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("debridrelay"));
+    let local_data = debrid_core::windows_portable_data_dir().unwrap_or_else(|| {
+        app.path()
+            .app_local_data_dir()
+            .unwrap_or_else(|_| std::env::temp_dir().join("debridrelay"))
+    });
 
     let primary_wv = local_data.join("webview_profile");
     let fallback_wv = std::env::temp_dir().join(format!("debridrelay_wv_{}", std::process::id()));
@@ -546,11 +547,18 @@ fn migrate_legacy_data_dir(app_data: &Path, log_path: &Path) {
     );
 }
 
-            let app_data = app
-                .path()
-                .app_data_dir()
-                .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default());
-            migrate_legacy_data_dir(&app_data, &setup_log);
+            let portable_dir = debrid_core::windows_portable_data_dir();
+            let app_data = portable_dir.clone().unwrap_or_else(|| {
+                app.path()
+                    .app_data_dir()
+                    .unwrap_or_else(|_| std::env::current_dir().unwrap_or_default())
+            });
+            if portable_dir.is_none() {
+                migrate_legacy_data_dir(&app_data, &setup_log);
+            } else {
+                let _ = std::fs::create_dir_all(&app_data);
+                log_line(&setup_log, &format!("Windows portable mode active at {app_data:?}"));
+            }
             let _ = CRASH_LOG_PATH.set(app_data.join("crash.log"));
             let db_path = app_data.join("debridrelay.db");
             log_line(&setup_log, &format!("Initializing AppEngine at {db_path:?}"));

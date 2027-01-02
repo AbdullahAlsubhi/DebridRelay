@@ -1593,6 +1593,8 @@ pub async fn download_and_install_update(
         "apk"
     } else if lower_url.ends_with(".msi") {
         "msi"
+    } else if lower_url.ends_with(".zip") {
+        "zip"
     } else if lower_url.ends_with(".dmg") {
         "dmg"
     } else if lower_url.ends_with(".appimage") {
@@ -1668,7 +1670,9 @@ pub async fn download_and_install_update(
             .map_err(err_str)?
     };
 
-    let min_bytes = if cfg!(target_os = "windows") && (ext == "exe" || ext == "msi") {
+    let min_bytes = if cfg!(target_os = "windows")
+        && (ext == "exe" || ext == "msi" || ext == "zip")
+    {
         1024 * 1024
     } else {
         1024
@@ -1688,6 +1692,16 @@ pub async fn download_and_install_update(
         if !valid_pe {
             let _ = std::fs::remove_file(&dest);
             return Err("Downloaded update installer is not a valid Windows executable.".into());
+        }
+    } else if ext == "zip" {
+        let mut magic = [0u8; 4];
+        let valid_zip = std::fs::File::open(&dest)
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
+            .map(|_| magic == *b"PK\x03\x04")
+            .unwrap_or(false);
+        if !valid_zip {
+            let _ = std::fs::remove_file(&dest);
+            return Err("Downloaded portable update is not a valid ZIP archive.".into());
         }
     }
 
@@ -1770,7 +1784,32 @@ pub async fn download_and_install_update(
 
         // Launch the installer directly via native UTF-16 CreateProcessW (zero PowerShell dependency:
         // immune to ExecutionPolicy GPO blocks, UTF-8 BOM/Arabic path corruption, and AMSI blocks).
-        if ext == "msi" {
+        if ext == "zip" {
+            // Portable ZIP self-update: extract new executable next to running exe and swap cleanly after exit.
+            let target_exe = std::path::PathBuf::from(&current_exe_clean);
+            let staged_exe = install_dir.join("debridrelay.exe.new");
+            debrid_core::extract_portable_exe_from_zip(&dest, &staged_exe).map_err(err_str)?;
+
+            let swap_cmd = std::env::temp_dir().join(format!(
+                "debridrelay_portable_swap_{}.cmd",
+                std::process::id()
+            ));
+            let staged_str = staged_exe.to_string_lossy().to_string();
+            let target_str = target_exe.to_string_lossy().to_string();
+            let script = format!(
+                "@echo off\r\nchcp 65001 >nul\r\nfor /L %%i in (1,1,30) do (\r\n  move /Y \"{staged_str}\" \"{target_str}\" >nul 2>&1\r\n  if not errorlevel 1 goto done\r\n  ping -n 1 -w 400 127.0.0.1 >nul\r\n)\r\n:done\r\nstart \"\" \"{target_str}\"\r\ndel /F /Q \"{dest_str}\" >nul 2>&1\r\ndel /F /Q \"%~f0\" >nul 2>&1\r\n"
+            );
+            std::fs::write(&swap_cmd, script.as_bytes()).map_err(err_str)?;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            std::process::Command::new("cmd.exe")
+                .args(["/C", &swap_cmd.to_string_lossy()])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(err_str)?;
+        } else if ext == "msi" {
             std::process::Command::new("msiexec.exe")
                 .args(["/i", &dest_str, "/passive"])
                 .stdin(Stdio::null())

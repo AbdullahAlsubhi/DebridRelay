@@ -76,6 +76,36 @@ jobs:
           CI: true
         run: npx tauri build ${{ matrix.args }}
 
+      - name: Package Windows Portable ZIP
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $exePath = "target/release/debridrelay.exe"
+          if (-not (Test-Path $exePath)) {
+            throw "Standalone executable not found at $exePath"
+          }
+          $stageDir = Join-Path $env:RUNNER_TEMP "debridrelay-portable"
+          if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+          New-Item -ItemType Directory -Path $stageDir | Out-Null
+          Copy-Item $exePath (Join-Path $stageDir "debridrelay.exe")
+          @(
+            'DebridRelay Portable Mode (Windows x64)'
+            ''
+            'Keeping this file next to debridrelay.exe enables portable mode:'
+            '- Settings, database, search plugins, logs, and browser data are stored in the .\data\ folder here.'
+            '- Delete portable.txt to switch back to standard %APPDATA% storage.'
+          ) -join "`r`n" | Set-Content -Path (Join-Path $stageDir "portable.txt") -Encoding UTF8
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $zipPath = "release-assets/DebridRelay_${version}_x64-portable.zip"
+          Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -Force
+          $zipInfo = Get-Item $zipPath
+          Write-Host "Packaged portable ZIP: $($zipInfo.Name) ($([math]::Round($zipInfo.Length / 1MB, 2)) MB)"
+          if ($zipInfo.Length -lt 3MB) {
+            throw "Portable ZIP unexpectedly small: $($zipInfo.Length) bytes"
+          }
+
       - name: Verify macOS Universal binary & DMG
         if: matrix.platform == 'macos-latest'
         shell: bash
@@ -305,8 +335,9 @@ jobs:
           sed 's/^          //' <<EOF > "$NOTES_FILE"
           ## What's New in ${TAG}
 
-          - **Full Romanian (\`Română\`) Language Support:** Added complete Romanian translation across the entire app UI (now 9 built-in languages), Romanian subtitle fetching & auto-sync (OpenSubtitles, SubDL, Subf2m, YIFY, Wyzie — including proper encoding for legacy Romanian \`.srt\` files), and Romanian (\`ROM\`) search language detection & filtering.
-          - **Includes Everything from \`v0.14.8\` & \`v0.14.7\`:** Smart auto-hiding Chrome/Brave/Edge & Firefox extension prompt, zero-config Extension Settings, macOS Universal \`*_universal.dmg\` (Apple Silicon & Intel), **Download Scheduler**, smarter **Clipboard Auto-Monitor** for web videos & playlists, and Browser Extension \`v2.0.2\`.
+          - **Windows Portable ZIP (\`*_x64-portable.zip\`):** Official zero-install portable archive for Windows — includes \`debridrelay.exe\` + \`portable.txt\` so all settings, database, plugins, logs, and WebView data stay self-contained in \`./data/\` right next to the app (with 1-click portable in-place updates too!).
+          - **Browser Extension File-Hoster Unlocking:** Right-clicking or batch-sending file hoster links (Rapidgator, 1fichier, Mega, Nitroflare, Katfile, DDownload, MediaFire, Gofile, Pixeldrain, and 45+ more) from the Firefox/Chrome extension now automatically unlocks them through your connected Debrid account (**AllDebrid, Real-Debrid, Premiumize, TorBox**) instead of downloading the hoster webpage — works immediately with the existing \`v2.0.2\` extension!
+          - **Includes Everything from \`v0.14.9\`:** Full Romanian (\`Română\`) UI, subtitles & search support (9 built-in languages), macOS Universal \`.dmg\`, Download Scheduler, and Browser Extension \`v2.0.2\`.
 
           ---
 
@@ -314,7 +345,7 @@ jobs:
 
           | Platform | Asset |
           |---|---|
-          | **Windows (x64)** | \`*_x64-setup.exe\` · \`*_x64_en-US.msi\` |
+          | **Windows (x64)** | \`*_x64-setup.exe\` · \`*_x64-portable.zip\` (Portable) · \`*_x64_en-US.msi\` |
           | **macOS (Apple Silicon & Intel)** | \`*_universal.dmg\` |
           | **Linux (x86_64)** | \`*_amd64.AppImage\` (+ \`.zsync\`) · \`.deb\` · \`.rpm\` |
           | **Android (arm64-v8a)** | \`*_android_arm64-v8a.apk\` |

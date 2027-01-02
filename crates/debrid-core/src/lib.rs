@@ -36,6 +36,73 @@ use crate::models::{
 };
 use crate::storage::Storage;
 
+/// On Windows, returns `Some(<exe_dir>/data)` when a `portable.txt` (or `portable`) marker file
+/// sits next to `debridrelay.exe`, enabling fully self-contained portable storage.
+pub fn windows_portable_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe().ok()?;
+        let exe_dir = exe.parent()?;
+        if exe_dir.join("portable.txt").is_file() || exe_dir.join("portable").is_file() {
+            return Some(exe_dir.join("data"));
+        }
+    }
+    None
+}
+
+pub fn is_windows_portable_mode() -> bool {
+    windows_portable_data_dir().is_some()
+}
+
+/// Extracts `debridrelay.exe` from a Windows portable release `.zip` into `out_exe` and verifies
+/// its `MZ` PE header before returning.
+pub fn extract_portable_exe_from_zip(zip_path: &Path, out_exe: &Path) -> Result<()> {
+    use std::io::{Read, Write};
+
+    let file = std::fs::File::open(zip_path)?;
+    let mut archive = zip::ZipArchive::new(file)
+        .map_err(|e| DebridError::Other(format!("Invalid portable update archive: {e}")))?;
+
+    let mut target_index: Option<usize> = None;
+    for idx in 0..archive.len() {
+        let entry = archive
+            .by_index(idx)
+            .map_err(|e| DebridError::Other(format!("Failed reading portable archive: {e}")))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().replace('\\', "/");
+        let base = name.rsplit('/').next().unwrap_or(&name);
+        if base.eq_ignore_ascii_case("debridrelay.exe") {
+            target_index = Some(idx);
+            break;
+        }
+    }
+
+    let idx = target_index.ok_or_else(|| {
+        DebridError::Other("Portable update archive did not contain debridrelay.exe".into())
+    })?;
+    let mut entry = archive
+        .by_index(idx)
+        .map_err(|e| DebridError::Other(format!("Failed opening executable in archive: {e}")))?;
+
+    let mut buf = Vec::with_capacity(entry.size().min(128 * 1024 * 1024) as usize);
+    entry.read_to_end(&mut buf)?;
+    if buf.len() < 2 || &buf[..2] != b"MZ" {
+        return Err(DebridError::Other(
+            "Extracted portable executable failed PE header validation".into(),
+        ));
+    }
+
+    if let Some(parent) = out_exe.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut out = std::fs::File::create(out_exe)?;
+    out.write_all(&buf)?;
+    out.sync_all()?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuickActionOutcome {
     pub added: AddTorrentResult,
@@ -546,6 +613,7 @@ impl AppEngine {
             .map(|s| s.to_string());
 
         let mut download_url: Option<String> = None;
+        let prefer_portable_zip = is_windows_portable_mode();
         if let Some(assets) = json.get("assets").and_then(|a| a.as_array()) {
             for a in assets {
                 let name = a
@@ -553,7 +621,16 @@ impl AppEngine {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_lowercase();
-                if cfg!(windows) && (name.ends_with("-setup.exe") || name.ends_with(".msi")) {
+                if cfg!(windows) && prefer_portable_zip && name.ends_with("-portable.zip") {
+                    download_url = a
+                        .get("browser_download_url")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    break;
+                } else if cfg!(windows)
+                    && !prefer_portable_zip
+                    && (name.ends_with("-setup.exe") || name.ends_with(".msi"))
+                {
                     download_url = a
                         .get("browser_download_url")
                         .and_then(|v| v.as_str())
@@ -561,6 +638,15 @@ impl AppEngine {
                     if name.ends_with("-setup.exe") {
                         break;
                     }
+                } else if cfg!(windows)
+                    && prefer_portable_zip
+                    && download_url.is_none()
+                    && (name.ends_with("-setup.exe") || name.ends_with(".msi"))
+                {
+                    download_url = a
+                        .get("browser_download_url")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
                 } else if cfg!(target_os = "android") && name.ends_with(".apk") {
                     download_url = a
                         .get("browser_download_url")
@@ -3011,6 +3097,44 @@ mod tests {
         assert!(!crate::is_debrid_hoster_url(
             "https://github.com/AbdullahAlsubhi/DebridRelay/releases/download/v0.14.9/app.exe"
         ));
+    }
+
+    #[test]
+    fn test_extract_portable_exe_from_zip() {
+        use std::io::Write;
+        let tmp = std::env::temp_dir().join(format!("dr_portable_test_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zip_path = tmp.join("DebridRelay_0.14.10_x64-portable.zip");
+        let out_exe = tmp.join("debridrelay.exe.new");
+
+        {
+            let f = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("portable.txt", opts).unwrap();
+            zw.write_all(b"portable marker").unwrap();
+            zw.start_file("debridrelay.exe", opts).unwrap();
+            zw.write_all(b"MZ\x90\x00portable-pe-payload").unwrap();
+            zw.finish().unwrap();
+        }
+
+        crate::extract_portable_exe_from_zip(&zip_path, &out_exe).expect("valid portable zip");
+        let bytes = std::fs::read(&out_exe).unwrap();
+        assert_eq!(&bytes[..2], b"MZ");
+
+        // Reject invalid non-PE payload
+        let bad_zip = tmp.join("bad.zip");
+        {
+            let f = std::fs::File::create(&bad_zip).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("debridrelay.exe", opts).unwrap();
+            zw.write_all(b"not-an-exe").unwrap();
+            zw.finish().unwrap();
+        }
+        assert!(crate::extract_portable_exe_from_zip(&bad_zip, &out_exe).is_err());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

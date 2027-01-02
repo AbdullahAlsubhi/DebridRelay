@@ -234,12 +234,14 @@ impl BrowserBridgeState {
 pub fn resolve_extension_dir(app_data_dir: &Path) -> PathBuf {
     #[cfg(target_os = "windows")]
     {
-        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
-            let trimmed = local_app.trim();
-            if !trimmed.is_empty() {
-                return PathBuf::from(trimmed)
-                    .join("DebridRelay")
-                    .join("browser-extension");
+        if !debrid_core::is_windows_portable_mode() {
+            if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+                let trimmed = local_app.trim();
+                if !trimmed.is_empty() {
+                    return PathBuf::from(trimmed)
+                        .join("DebridRelay")
+                        .join("browser-extension");
+                }
             }
         }
     }
